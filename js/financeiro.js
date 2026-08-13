@@ -65,7 +65,6 @@
       trimestre: 'Trimestre',
       semestre: 'Semestre',
       ano: 'Ano',
-      custom: 'Personalizado',
     },
     reportColumns: [
       'Faturamento Total', 'Faturamento Líquido', 'Margem de Lucro',
@@ -195,11 +194,12 @@
 
     /** Retorna os filtros ativos do State no formato esperado pela Api */
     filtrosAtivos() {
+      const usandoRange = State.customStart && State.customEnd;
       return {
         radiologiaId: IORDPermissions.getRadiologiaFiltro(State.radiologia),
-        periodo: State.periodo,
-        dataInicio: State.customStart || undefined,
-        dataFim: State.customEnd || undefined,
+        periodo: usandoRange ? 'custom' : State.periodo,
+        dataInicio: usandoRange ? State.customStart : undefined,
+        dataFim: usandoRange ? State.customEnd : undefined,
       };
     },
 
@@ -1110,62 +1110,70 @@
 
     function bindPeriod() {
       const sel = document.getElementById('periodFilter');
-      const customWrap = document.getElementById('customRangeInputs');
       const inputStart = document.getElementById('customStart');
       const inputEnd = document.getElementById('customEnd');
       const btnApply = document.getElementById('applyCustomRange');
       if (!sel) return;
 
-      // Inicializa data máxima como hoje (evita datas futuras)
+      // Limite máximo = hoje (evita o bug do +1 ano que o browser nativo
+      // aplica quando max não está definido e o usuário navega pelo teclado)
       const todayIso = new Date().toISOString().slice(0, 10);
       if (inputStart) inputStart.max = todayIso;
       if (inputEnd) inputEnd.max = todayIso;
 
       // Sincroniza State com o valor inicial do select
       State.periodo = sel.value;
-      if (customWrap) customWrap.hidden = sel.value !== 'custom';
 
+      // ── Select de atalhos ──────────────────────────────────────────
       sel.addEventListener('change', () => {
         State.periodo = sel.value;
-        const isCustom = sel.value === 'custom';
-        if (customWrap) customWrap.hidden = !isCustom;
 
-        if (!isCustom) {
-          // Limpa datas customizadas ao sair do modo personalizado
-          State.customStart = null;
-          State.customEnd = null;
-          onFiltersChange();
-        }
-        // Se "custom", aguarda o usuário preencher e clicar em Aplicar
+        // Atalho selecionado: limpa o range manual para não sobrepor
+        State.customStart = null;
+        State.customEnd = null;
+        if (inputStart) inputStart.value = '';
+        if (inputEnd) inputEnd.value = '';
+
+        onFiltersChange();
       });
 
-      // Garante que dataInicio <= dataFim
+      // ── Inputs de data: cada campo é independente ──────────────────
+      // Não alterar o outro campo automaticamente; apenas garantir que
+      // dataFim não fique antes de dataInicio (e vice-versa) somente
+      // se o outro campo já tiver valor — sem sobrescrever com lógica estranha.
       if (inputStart) {
         inputStart.addEventListener('change', () => {
-          if (inputEnd && inputStart.value > inputEnd.value) {
+          // Se fim já tiver valor e for anterior ao início, iguala ao início
+          if (inputEnd && inputEnd.value && inputEnd.value < inputStart.value) {
             inputEnd.value = inputStart.value;
           }
         });
       }
+
       if (inputEnd) {
         inputEnd.addEventListener('change', () => {
-          if (inputStart && inputEnd.value < inputStart.value) {
+          // Se início já tiver valor e for posterior ao fim, iguala ao fim
+          if (inputStart && inputStart.value && inputStart.value > inputEnd.value) {
             inputStart.value = inputEnd.value;
           }
         });
       }
 
-      // Botão Aplicar: valida e dispara atualização
+      // ── Botão Aplicar ──────────────────────────────────────────────
       if (btnApply) {
         btnApply.addEventListener('click', () => {
           const start = inputStart?.value;
           const end = inputEnd?.value;
+
           if (!start || !end) {
-            H.toast('Preencha data de início e fim.', 'warning');
+            H.toast('Preencha data de início e fim para aplicar o filtro.', 'warning');
             return;
           }
+
+          // Persiste no State — filtrosAtivos() detecta e manda periodo='custom'
           State.customStart = start;
           State.customEnd = end;
+
           onFiltersChange();
         });
       }
