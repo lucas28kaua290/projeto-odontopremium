@@ -1137,25 +1137,17 @@
         onFiltersChange();
       });
 
-      // ── Inputs de data: cada campo é independente ──────────────────
-      // Não alterar o outro campo automaticamente; apenas garantir que
-      // dataFim não fique antes de dataInicio (e vice-versa) somente
-      // se o outro campo já tiver valor — sem sobrescrever com lógica estranha.
+      // A validação de range só acontece no botão Aplicar.
+      // Nenhum campo altera o outro automaticamente.
       if (inputStart) {
         inputStart.addEventListener('change', () => {
-          // Se fim já tiver valor e for anterior ao início, iguala ao início
-          if (inputEnd && inputEnd.value && inputEnd.value < inputStart.value) {
-            inputEnd.value = inputStart.value;
-          }
+          // nada — cada campo guarda apenas o seu próprio valor
         });
       }
 
       if (inputEnd) {
         inputEnd.addEventListener('change', () => {
-          // Se início já tiver valor e for posterior ao fim, iguala ao fim
-          if (inputStart && inputStart.value && inputStart.value > inputEnd.value) {
-            inputStart.value = inputEnd.value;
-          }
+          // nada — cada campo guarda apenas o seu próprio valor
         });
       }
 
@@ -1170,10 +1162,14 @@
             return;
           }
 
-          // Persiste no State — filtrosAtivos() detecta e manda periodo='custom'
+          // Validação de range — só aqui, nunca nos listeners individuais
+          if (end < start) {
+            H.toast('A data fim não pode ser anterior à data início.', 'warning');
+            return;
+          }
+
           State.customStart = start;
           State.customEnd = end;
-
           onFiltersChange();
         });
       }
