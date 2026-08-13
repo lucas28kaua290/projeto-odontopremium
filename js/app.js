@@ -133,7 +133,7 @@ const Filters = (() => {
 ================================================================= */
 const Kpis = (() => {
   function formatCurrency(value) {
-    return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+    return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   function formatNumber(value) { return value.toLocaleString('pt-BR'); }
 
@@ -227,7 +227,7 @@ const Charts = (() => {
     return `R$ ${value}`;
   }
   function formatCurrencyFull(value) {
-    return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+    return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   function formatNumberFull(value) {
     return Math.round(value).toLocaleString('pt-BR');

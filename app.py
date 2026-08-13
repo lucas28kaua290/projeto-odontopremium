@@ -2930,10 +2930,9 @@ def financeiro_evolucao_faturamento():
     rows = query(
         f"SELECT YEAR(a.data_agendamento) AS ano, MONTH(a.data_agendamento) AS mes, "
         f"       r.id AS radiologiaId, r.nome AS nome, "
-        f"       COALESCE(SUM(te.valor_base),0) AS dados "
+        f"       COALESCE(SUM(COALESCE(a.pagamento_valor_1,0) + COALESCE(a.pagamento_valor_2,0)),0) AS dados "
         f"FROM agendamentos a "
         f"JOIN radiologias r ON r.id = a.radiologia_id "
-        f"JOIN tipos_exame te ON te.id = a.tipo_exame_id "
         f"WHERE a.status='realizado' AND a.data_agendamento BETWEEN %s AND %s {rad_sql_a} "
         f"GROUP BY YEAR(a.data_agendamento), MONTH(a.data_agendamento), r.id, r.nome "
         f"ORDER BY YEAR(a.data_agendamento), MONTH(a.data_agendamento)",
@@ -3016,11 +3015,10 @@ def financeiro_comparativo():
         agrupamento = "radiologia"
         rows = query(
             f"SELECT r.id, r.nome, COUNT(a.id) AS exames, "
-            f"       COALESCE(SUM(te.valor_base),0) AS faturamento "
+            f"       COALESCE(SUM(COALESCE(a.pagamento_valor_1,0) + COALESCE(a.pagamento_valor_2,0)),0) AS faturamento "
             f"FROM radiologias r "
             f"LEFT JOIN agendamentos a ON a.radiologia_id = r.id "
             f"       AND a.status='realizado' AND a.data_agendamento BETWEEN %s AND %s "
-            f"LEFT JOIN tipos_exame te ON te.id = a.tipo_exame_id "
             f"GROUP BY r.id, r.nome ORDER BY faturamento DESC",
             (di, df)
         )
@@ -3028,12 +3026,11 @@ def financeiro_comparativo():
         agrupamento = "clinica"
         rows = query(
             f"SELECT c.id, c.nome, COUNT(a.id) AS exames, "
-            f"       COALESCE(SUM(te.valor_base),0) AS faturamento "
+            f"       COALESCE(SUM(COALESCE(a.pagamento_valor_1,0) + COALESCE(a.pagamento_valor_2,0)),0) AS faturamento "
             f"FROM clinicas c "
             f"LEFT JOIN agendamentos a ON a.clinica_id = c.id "
             f"       AND a.radiologia_id = %s "
             f"       AND a.status='realizado' AND a.data_agendamento BETWEEN %s AND %s "
-            f"LEFT JOIN tipos_exame te ON te.id = a.tipo_exame_id "
             f"GROUP BY c.id, c.nome ORDER BY faturamento DESC",
             (radiologia_id, di, df)
         )
@@ -3044,10 +3041,9 @@ def financeiro_comparativo():
         if agrupamento == "radiologia":
             medicos = query(
                 "SELECT m.id, m.nome, COUNT(a.id) AS exames, "
-                "       COALESCE(SUM(te.valor_base),0) AS faturamento "
+                "       COALESCE(SUM(COALESCE(a.pagamento_valor_1,0) + COALESCE(a.pagamento_valor_2,0)),0) AS faturamento "
                 "FROM medicos m "
                 "JOIN agendamentos a ON a.medico_id = m.id "
-                "JOIN tipos_exame te ON te.id = a.tipo_exame_id "
                 "WHERE a.radiologia_id = %s AND a.status='realizado' "
                 "AND a.data_agendamento BETWEEN %s AND %s "
                 "GROUP BY m.id, m.nome ORDER BY faturamento DESC LIMIT 5",
@@ -3056,10 +3052,9 @@ def financeiro_comparativo():
         else:
             medicos = query(
                 "SELECT m.id, m.nome, COUNT(a.id) AS exames, "
-                "       COALESCE(SUM(te.valor_base),0) AS faturamento "
+                "       COALESCE(SUM(COALESCE(a.pagamento_valor_1,0) + COALESCE(a.pagamento_valor_2,0)),0) AS faturamento "
                 "FROM medicos m "
                 "JOIN agendamentos a ON a.medico_id = m.id "
-                "JOIN tipos_exame te ON te.id = a.tipo_exame_id "
                 "WHERE a.clinica_id = %s AND a.radiologia_id = %s "
                 "AND a.status='realizado' AND a.data_agendamento BETWEEN %s AND %s "
                 "GROUP BY m.id, m.nome ORDER BY faturamento DESC LIMIT 5",
