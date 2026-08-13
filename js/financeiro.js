@@ -57,8 +57,11 @@
     },
     periods: {
       dia: 'Hoje',
-      mes_atual: 'Mês Atual',
-      ultimos_30: 'Últimos 30 Dias',
+      ontem: 'Ontem',
+      semana: 'Esta semana',
+      mes_atual: 'Este mês',
+      mes_passado: 'Mês passado',
+      ultimos_30: 'Últimos 30 dias',
       trimestre: 'Trimestre',
       semestre: 'Semestre',
       ano: 'Ano',
@@ -1108,16 +1111,64 @@
     function bindPeriod() {
       const sel = document.getElementById('periodFilter');
       const customWrap = document.getElementById('customRangeInputs');
+      const inputStart = document.getElementById('customStart');
+      const inputEnd = document.getElementById('customEnd');
+      const btnApply = document.getElementById('applyCustomRange');
       if (!sel) return;
 
-      // Sincroniza State com o valor inicial do select (evita dessincronismo no primeiro render)
+      // Inicializa data máxima como hoje (evita datas futuras)
+      const todayIso = new Date().toISOString().slice(0, 10);
+      if (inputStart) inputStart.max = todayIso;
+      if (inputEnd) inputEnd.max = todayIso;
+
+      // Sincroniza State com o valor inicial do select
       State.periodo = sel.value;
       if (customWrap) customWrap.hidden = sel.value !== 'custom';
 
       sel.addEventListener('change', () => {
         State.periodo = sel.value;
-        onFiltersChange();
+        const isCustom = sel.value === 'custom';
+        if (customWrap) customWrap.hidden = !isCustom;
+
+        if (!isCustom) {
+          // Limpa datas customizadas ao sair do modo personalizado
+          State.customStart = null;
+          State.customEnd = null;
+          onFiltersChange();
+        }
+        // Se "custom", aguarda o usuário preencher e clicar em Aplicar
       });
+
+      // Garante que dataInicio <= dataFim
+      if (inputStart) {
+        inputStart.addEventListener('change', () => {
+          if (inputEnd && inputStart.value > inputEnd.value) {
+            inputEnd.value = inputStart.value;
+          }
+        });
+      }
+      if (inputEnd) {
+        inputEnd.addEventListener('change', () => {
+          if (inputStart && inputEnd.value < inputStart.value) {
+            inputStart.value = inputEnd.value;
+          }
+        });
+      }
+
+      // Botão Aplicar: valida e dispara atualização
+      if (btnApply) {
+        btnApply.addEventListener('click', () => {
+          const start = inputStart?.value;
+          const end = inputEnd?.value;
+          if (!start || !end) {
+            H.toast('Preencha data de início e fim.', 'warning');
+            return;
+          }
+          State.customStart = start;
+          State.customEnd = end;
+          onFiltersChange();
+        });
+      }
     }
 
     function onFiltersChange() {

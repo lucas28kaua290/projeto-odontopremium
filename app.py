@@ -292,11 +292,19 @@ def periodo_para_datas(periodo: str, data_inicio: str = None, data_fim: str = No
         return di, df, di - datetime.timedelta(days=delta), df - datetime.timedelta(days=delta)
 
     if periodo == "dia":
-        di = hoje
+        di = df = hoje
+    elif periodo == "ontem":                          # ← NOVO
+        di = df = hoje - datetime.timedelta(days=1)
+    elif periodo == "semana":                         # ← NOVO (seg–hoje)
+        di = hoje - datetime.timedelta(days=hoje.weekday())
         df = hoje
     elif periodo == "mes_atual":
         di = hoje.replace(day=1)
         df = hoje
+    elif periodo == "mes_passado":                    # ← NOVO
+        primeiro_deste = hoje.replace(day=1)
+        df = primeiro_deste - datetime.timedelta(days=1)
+        di = df.replace(day=1)
     elif periodo == "ultimos_30":
         di = hoje - datetime.timedelta(days=29)
         df = hoje

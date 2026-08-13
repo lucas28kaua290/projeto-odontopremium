@@ -136,6 +136,54 @@
   box-shadow: var(--shadow-xs);
 }
 
+/* ── Custom range inputs (aparecem quando "Personalizado" é selecionado) ── */
+.custom-range {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.custom-range__label {
+  font-size: var(--fs-sm);
+  color: var(--color-text-subtle);
+  white-space: nowrap;
+}
+
+.custom-range__input {
+  /* herda .form-input, só sobreescreve tamanho */
+  padding: 7px var(--space-3);   /* alinha altura com o select */
+  width: 140px;
+}
+
+.custom-range__sep {
+  color: var(--color-text-subtle);
+  font-size: var(--fs-sm);
+}
+
+.btn-apply-range {
+  appearance: none;
+  background-color: var(--color-primary);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 7px var(--space-4);
+  font-size: var(--fs-sm);
+  font-family: var(--font-base);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), box-shadow var(--transition-fast);
+  white-space: nowrap;
+}
+
+.btn-apply-range:hover {
+  background-color: var(--color-primary-dark, color-mix(in srgb, var(--color-primary) 85%, #000));
+}
+
+.btn-apply-range:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
 
 /* =============================================================
    4. PAINÉIS DE ABA

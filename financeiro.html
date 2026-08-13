@@ -24,17 +24,11 @@
      HEADER
 ========================================================== -->
   <header class="app-header">
-    <button
-      type="button"
-      class="header-icon-btn sidebar-toggle"
-      id="sidebarToggle"
-      aria-label="Abrir menu"
-      aria-expanded="false"
-      aria-controls="sidebar">
+    <button type="button" class="header-icon-btn sidebar-toggle" id="sidebarToggle" aria-label="Abrir menu"
+      aria-expanded="false" aria-controls="sidebar">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-        <path d="M3 12h18M3 6h18M3 18h18"
-          stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M3 12h18M3 6h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+          stroke-linejoin="round" />
       </svg>
     </button>
 
@@ -190,19 +184,33 @@
         <div class="period-select-wrapper">
           <select id="periodFilter" class="period-select" aria-label="Selecionar período">
             <option value="dia">Hoje</option>
-            <option value="mes_atual" selected>Mês atual</option>
+            <option value="ontem">Ontem</option>
+            <option value="semana">Esta semana</option>
+            <option value="mes_atual" selected>Este mês</option>
+            <option value="mes_passado">Mês passado</option>
             <option value="ultimos_30">Últimos 30 dias</option>
             <option value="trimestre">Trimestre</option>
             <option value="semestre">Semestre</option>
             <option value="ano">Ano</option>
-            
+            <option value="custom">Personalizado…</option>
           </select>
           <svg class="period-select__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"
               stroke-linejoin="round" />
           </svg>
         </div>
-        
+
+        <!-- Inputs de datas: visíveis só quando "Personalizado" está selecionado -->
+        <div id="customRangeInputs" class="custom-range" hidden>
+          <label class="custom-range__label" for="customStart">De</label>
+          <input type="date" id="customStart" class="form-input custom-range__input" aria-label="Data início">
+          <span class="custom-range__sep" aria-hidden="true">–</span>
+          <label class="custom-range__label" for="customEnd">Até</label>
+          <input type="date" id="customEnd" class="form-input custom-range__input" aria-label="Data fim">
+          <button id="applyCustomRange" class="btn-apply-range" type="button">
+            Aplicar
+          </button>
+        </div>
       </div>
 
 
@@ -283,7 +291,7 @@
             </div>
           </article>
 
-          
+
 
         </div>
 
@@ -312,8 +320,7 @@
             <div class="chart-card__body chart-card__body--split">
               <!-- Esquerda: pizza usando o mesmo painel split dos outros cards -->
               <div class="split-panel split-panel--chart">
-                <canvas id="caixaPizzaChart"
-                  role="img"
+                <canvas id="caixaPizzaChart" role="img"
                   aria-label="Distribuição de entradas por forma de pagamento"></canvas>
               </div>
               <!-- Direita: lista de formas usando highlight-list (mesmo padrão do highlights panel) -->
@@ -829,7 +836,7 @@
                   <option value="trimestre">Trimestre</option>
                   <option value="semestre">Semestre</option>
                   <option value="ano">Ano</option>
-                  
+
                 </select>
                 <svg class="period-select__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none"
                   aria-hidden="true">
