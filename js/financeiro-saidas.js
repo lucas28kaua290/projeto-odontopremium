@@ -30,20 +30,20 @@
 
   // Preenchidas dinamicamente via /saidas/opcoes — fallback vazio até carregar
   let CATEGORIAS = [];
-  let FORMAS     = [];
+  let FORMAS = [];
 
   // Labels legíveis para cada value (geradas após carregar opções)
   const LABELS_CATEGORIA = {};
-  const LABELS_FORMA     = {};
+  const LABELS_FORMA = {};
 
   const LABEL_MAP = {
     // categorias
-    material:   'Material',   manutencao: 'Manutenção', limpeza:  'Limpeza',
-    marketing:  'Marketing',  transporte: 'Transporte', salario:  'Salário',
-    aluguel:    'Aluguel',    energia:    'Energia',    outros:   'Outros',
+    material: 'Material', manutencao: 'Manutenção', limpeza: 'Limpeza',
+    marketing: 'Marketing', transporte: 'Transporte', salario: 'Salário',
+    aluguel: 'Aluguel', energia: 'Energia', outros: 'Outros',
     // formas
-    pix:         'PIX',       dinheiro:   'Dinheiro',   cartao:   'Cartão',
-    transferencia: 'Transferência',                      boleto:   'Boleto',
+    pix: 'PIX', dinheiro: 'Dinheiro', cartao: 'Cartão',
+    transferencia: 'Transferência', boleto: 'Boleto',
   };
 
   /* ─────────────────────────────────────────────────────────
@@ -463,7 +463,7 @@
       document.body.appendChild(el);
 
       document.getElementById('saidasDeleteCancel').addEventListener('click', () => resolve(false));
-      document.getElementById('saidasDeleteOk').addEventListener('click',    () => resolve(true));
+      document.getElementById('saidasDeleteOk').addEventListener('click', () => resolve(true));
       el.addEventListener('click', e => { if (e.target === el) resolve(false); });
       return el;
     }
@@ -730,8 +730,8 @@
   ───────────────────────────────────────────────────────── */
   function syncPeriodo() {
     const periodoSel = document.getElementById('periodFilter');
-    const customStart = document.getElementById('customDateStart');
-    const customEnd = document.getElementById('customDateEnd');
+    const customStart = document.getElementById('customStart');
+    const customEnd = document.getElementById('customEnd');
 
     function update() {
       S.periodo = periodoSel?.value || 'mes_atual';
@@ -739,25 +739,33 @@
       S.customEnd = S.periodo === 'custom' ? (customEnd?.value || null) : null;
     }
 
+    // Helper: verifica se o painel Saídas está visível
+    function saidasAtiva() {
+      return !document.getElementById('tab-saidas')?.classList.contains('fin-panel--hidden');
+    }
+
     periodoSel?.addEventListener('change', () => {
       update();
-      // só recarrega se a aba Saídas estiver ativa
-      if (document.getElementById('tab-saidas')?.classList.contains('is-active') === false &&
-        !document.getElementById('tab-saidas')?.hidden === false) {
-        // verifica outra forma: se o panel não tem a classe fin-panel--hidden
-        if (!document.getElementById('tab-saidas')?.classList.contains('fin-panel--hidden')) {
+      if (saidasAtiva()) reload();
+    });
+
+    const btnApply = document.getElementById('applyCustomRange');
+    btnApply?.addEventListener('click', () => {
+      const start = customStart?.value;
+      const end = customEnd?.value;
+
+      if (start && end && end >= start && saidasAtiva()) {
+
+        setTimeout(() => {
+          S.customStart = start;
+          S.customEnd = end;
           reload();
-        }
+        }, 0);
       }
     });
 
     customStart?.addEventListener('change', () => { update(); });
-    customEnd?.addEventListener('change', () => {
-      update();
-      if (!document.getElementById('tab-saidas')?.classList.contains('fin-panel--hidden')) {
-        reload();
-      }
-    });
+    customEnd?.addEventListener('change', () => { update(); });
 
     update(); // lê o valor atual ao inicializar
   }
@@ -771,17 +779,39 @@
     const tabBtn = document.querySelector('.fin-tab[data-tab="saidas"]');
     if (!tabBtn) return;
 
-    tabBtn.addEventListener('click', () => {
-      if (!S.initialized) {
-        S.initialized = true;
-        // Sincroniza período atual antes da primeira carga
-        S.periodo = document.getElementById('periodFilter')?.value || 'mes_atual';
-        reload();
-      } else {
-        // Recarrega sempre que voltar à aba (período pode ter mudado)
-        S.periodo = document.getElementById('periodFilter')?.value || 'mes_atual';
-        reload();
+    /** Lê todo o estado de filtro global (periodo + range + radiologia) */
+    function syncEstadoGlobal() {
+      const periodoSel = document.getElementById('periodFilter');
+      const customStart = document.getElementById('customStart');
+      const customEnd = document.getElementById('customEnd');
+
+      S.periodo = periodoSel?.value || 'mes_atual';
+
+      // Se o select está em 'custom' E as datas estão preenchidas, usa range
+      if (S.periodo === 'custom' && customStart?.value && customEnd?.value) {
+        S.customStart = customStart.value;
+        S.customEnd = customEnd.value;
+      } else if (S.periodo !== 'custom') {
+        // Atalho selecionado: limpa o range para não sobrepor
+        S.customStart = null;
+        S.customEnd = null;
       }
+      // Obs: se periodo === 'custom' mas as datas estão vazias, mantém o que já tinha
+
+      // Sincroniza radiologia global (pills) com o estado local do módulo
+      if (S.isAdmin) {
+        // Lê o pill ativo do financeiro.js via data-radio
+        const activePill = document.querySelector('.pill.is-active[data-radio]');
+        if (activePill) {
+          S.radiologiaId = activePill.dataset.radio === 'all' ? null : activePill.dataset.radio;
+        }
+      }
+    }
+
+    tabBtn.addEventListener('click', () => {
+      syncEstadoGlobal();
+      S.initialized = true;
+      reload();
     });
   }
 
@@ -813,22 +843,22 @@
     // Carrega ENUMs reais do banco
     try {
       const ops = await Api.getSaidasOpcoes();
-      const d   = ops?.data || {};
+      const d = ops?.data || {};
 
       CATEGORIAS = (d.categorias || []).map(v => ({ value: v, label: LABEL_MAP[v] || v }));
-      FORMAS     = (d.formasPagamento || []).map(v => ({ value: v, label: LABEL_MAP[v] || v }));
+      FORMAS = (d.formasPagamento || []).map(v => ({ value: v, label: LABEL_MAP[v] || v }));
 
       // Popula lookup rápido
       CATEGORIAS.forEach(c => { LABELS_CATEGORIA[c.value] = c.label; });
-      FORMAS.forEach(f     => { LABELS_FORMA[f.value]     = f.label; });
+      FORMAS.forEach(f => { LABELS_FORMA[f.value] = f.label; });
 
       // Popula os <select> de filtro com os valores reais
       _populateSelect('saidasCategoriaFilter', CATEGORIAS, 'Todas as categorias');
-      _populateSelect('saidasFormaFilter',     FORMAS,     'Todas as formas');
+      _populateSelect('saidasFormaFilter', FORMAS, 'Todas as formas');
 
       // Popula os <select> do modal de cadastro
       _populateSelect('saidaCategoria', CATEGORIAS, 'Selecione...');
-      _populateSelect('saidaForma',     FORMAS,     'Selecione...');
+      _populateSelect('saidaForma', FORMAS, 'Selecione...');
 
     } catch (err) {
       console.warn('[Saídas] Não foi possível carregar opções de ENUM:', err);
