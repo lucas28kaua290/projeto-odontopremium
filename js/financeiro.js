@@ -1181,6 +1181,9 @@
       if (tab === 'visao-geral') VisaoGeral.render();
       if (tab === 'metas') Metas.render();
       if (tab === 'relatorios') Relatorios.render();
+      if (tab === 'saidas' && typeof window.SaidasModule?.onFiltersChange === 'function') {
+        window.SaidasModule.onFiltersChange();
+      }
     }
 
     async function init() {

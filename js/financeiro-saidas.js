@@ -771,6 +771,17 @@
   }
 
   /* ─────────────────────────────────────────────────────────
+     SINCRONIZA RADIOLOGIA GLOBAL (pills do financeiro.js)
+  ───────────────────────────────────────────────────────── */
+  function _syncRadiologiaGlobal() {
+    if (!S.isAdmin) return; // não-admin usa S.radiologiaFixa, não precisa ler a pill
+    const activePill = document.querySelector('#radiologyFilters .pill.is-active[data-radio]');
+    if (!activePill) return;
+    const val = activePill.dataset.radio;
+    S.radiologiaId = (val === 'all' || val === '') ? null : val;
+  }
+
+  /* ─────────────────────────────────────────────────────────
      HOOK NAS ABAS — carrega ao clicar em "Saídas"
   ───────────────────────────────────────────────────────── */
   function hookTab() {
@@ -809,8 +820,9 @@
     }
 
     tabBtn.addEventListener('click', () => {
-      syncEstadoGlobal();
       S.initialized = true;
+      S.periodo = document.getElementById('periodFilter')?.value || 'mes_atual';
+      _syncRadiologiaGlobal();
       reload();
     });
   }
@@ -881,6 +893,15 @@
     // Hookea a aba
     hookTab();
   }
+
+  // Expõe callback para o financeiro.js notificar mudança de filtro global
+  window.SaidasModule = {
+    onFiltersChange() {
+      if (!S.initialized) return; // aba ainda não foi aberta, ignora
+      _syncRadiologiaGlobal();
+      reload();
+    },
+  };
 
   // Aguarda DOM
   if (document.readyState === 'loading') {
