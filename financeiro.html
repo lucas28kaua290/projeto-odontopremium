@@ -176,6 +176,15 @@
           </svg>
           Saídas
         </button>
+
+        <!-- NOVO: aba Investimentos (somente admin) -->
+        <button type="button" class="fin-tab" data-tab="investimentos" role="tab" aria-selected="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <path d="M3 17l6-6 4 4 8-8M21 7v6M21 7h-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" />
+          </svg>
+          Investimentos
+        </button>
       </nav>
 
       <!-- Filtro de período (global, sincronizado com todas as abas) -->
@@ -1104,6 +1113,177 @@
         </div>
 
       </section>
+
+      <!-- =================================================================
+         ABA: INVESTIMENTOS (somente admin)
+      ================================================================== -->
+      <section id="tab-investimentos" class="fin-panel fin-panel--hidden" aria-label="Investimentos">
+
+        <!-- ── KPIs ── -->
+        <div class="fin-kpi-grid--saidas">
+
+          <!-- Card 1: Total Investido -->
+          <article class="fin-kpi-card-saida" id="kpiInvestimentosTotal">
+            <div class="fin-kpi-card__header">
+              <span class="fin-kpi-card__label">Total Investido no Período</span>
+              <span class="fin-kpi-card__icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <path d="M3 17l6-6 4 4 8-8M21 7v6M21 7h-6" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+            </div>
+            <div class="fin-kpi-card__value" id="kpiInvestimentosTotalVal">R$ --</div>
+            <div class="fin-kpi-card__footer">
+              <span class="fin-kpi-card__context" id="kpiInvestimentosTotalCtx">Carregando...</span>
+            </div>
+          </article>
+
+          <!-- Card 2: Maior Categoria -->
+          <article class="fin-kpi-card-saida" id="kpiInvestimentosCategoria">
+            <div class="fin-kpi-card__header">
+              <span class="fin-kpi-card__label">Maior Categoria</span>
+              <span class="fin-kpi-card__icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <path d="M4 6h16M4 10h16M4 14h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+              </span>
+            </div>
+            <div class="fin-kpi-card__value fin-kpi-card__value--sm" id="kpiInvestimentosCategoriaVal">--</div>
+            <div class="fin-kpi-card__footer">
+              <span class="fin-kpi-card__context" id="kpiInvestimentosCategoriaCtx">onde mais se investiu</span>
+            </div>
+          </article>
+
+          <!-- Card 3: Por Destino (pizza) -->
+          <article class="fin-kpi-card-saida fin-kpi-card--chart" id="kpiInvestimentosDestino">
+            <div class="fin-kpi-card__header">
+              <span class="fin-kpi-card__label">Por Destino</span>
+              <span class="fin-kpi-card__icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8" />
+                  <path d="M12 3a9 9 0 016.3 15.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+              </span>
+            </div>
+
+            <!-- Wrapper do gráfico + legenda estilizada -->
+            <div class="saidas-pizza-container">
+              <div class="saidas-pizza-wrap">
+                <canvas id="investimentosDestinoChart" aria-label="Pizza de investimentos por destino"></canvas>
+              </div>
+              <div class="saidas-pizza-legend" id="investimentosDestinoLegend"></div>
+            </div>
+          </article>
+
+        </div>
+
+        <!-- ── Toolbar: botão + filtros ── -->
+        <div class="saidas-toolbar">
+
+          <div class="saidas-filters">
+            <!-- Radiologia / Destino -->
+            <div class="saidas-filter-group" id="investimentosDestinoGroup">
+              <label class="saidas-filter-label" for="investimentosDestinoFilter">Radiologia / Destino</label>
+              <div class="period-select-wrapper">
+                <select id="investimentosDestinoFilter" class="period-select">
+                  <!-- Populado pelo JS -->
+                </select>
+                <svg class="period-select__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                  <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Categoria -->
+            <div class="saidas-filter-group">
+              <label class="saidas-filter-label" for="investimentosCategoriaFilter">Categoria</label>
+              <div class="period-select-wrapper">
+                <select id="investimentosCategoriaFilter" class="period-select">
+                  <option value="">Todas</option>
+                  <!-- Populado pelo JS via /investimentos/opcoes -->
+                </select>
+                <svg class="period-select__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                  <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Tipo/Forma de pagamento -->
+            <div class="saidas-filter-group">
+              <label class="saidas-filter-label" for="investimentosFormaFilter">Forma de Pgto</label>
+              <div class="period-select-wrapper">
+                <select id="investimentosFormaFilter" class="period-select">
+                  <option value="">Todas</option>
+                  <!-- Populado pelo JS via /investimentos/opcoes -->
+                </select>
+                <svg class="period-select__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                  <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Busca por descrição -->
+            <div class="saidas-filter-group saidas-filter-group--search">
+              <label class="saidas-filter-label" for="investimentosSearch">Buscar</label>
+              <div class="saidas-search-wrap">
+                <svg class="saidas-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                  <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8" />
+                  <path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+                <input type="text" id="investimentosSearch" class="saidas-search-input" placeholder="Descrição..."
+                  aria-label="Buscar por descrição">
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn btn--primary" id="btnNovoInvestimento">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+              <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            Novo Investimento
+          </button>
+        </div>
+
+        <!-- ── Tabela de investimentos ── -->
+        <div class="table-card">
+          <div class="table-card__header">
+            <div>
+              <h3 class="table-card__title">Listagem de Investimentos</h3>
+              <span class="table-card__hint" id="investimentosTableHint">Mais recentes primeiro</span>
+            </div>
+            <button type="button" class="btn btn--ghost btn--sm" id="btnExportInvestimentos">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="currentColor"
+                  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              Exportar CSV
+            </button>
+          </div>
+
+          <div class="table-card__scroll">
+            <table class="data-table" id="investimentosTable">
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Descrição</th>
+                  <th>Categoria</th>
+                  <th class="data-table__num">Valor</th>
+                  <th>Tipo de Pagamento</th>
+                  <th>Destino</th>
+                  <th class="data-table__action">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="investimentosTableBody">
+                <!-- Estado inicial: populado via JS -->
+                <tr>
+                  <td colspan="7" class="data-table__empty">Carregando...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
     </main>
   </div>
 
@@ -1359,6 +1539,7 @@
   <script src="js/api.js"></script>
   <script src="js/financeiro.js"></script>
   <script src="js/financeiro-saidas.js"></script>
+  <script src="js/financeiro-investimentos.js"></script>
   <script src="js/profile-dropdown.js"></script>
   <script>
     try { window.IORDAuth.requireLogin() } catch (e) { }

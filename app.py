@@ -4221,6 +4221,291 @@ def saidas_excluir(saida_id):
 
 
 # -----------------------------------------------------------------------------
+# 20. INVESTIMENTOS (somente admin)
+# -----------------------------------------------------------------------------
+
+@app.route("/v1/investimentos", methods=["GET"])
+@require_admin
+def investimentos_listar():
+    """
+    [API] GET /investimentos
+    Lista os investimentos com filtros opcionais. Rota exclusiva de admin.
+
+    Query params:
+      radiologiaId    – 'all' ou id da radiologia/destino
+      periodo         – periodo_para_datas padrão
+      dataInicio      – ISO date (custom)
+      dataFim         – ISO date (custom)
+      categoria       – valor do ENUM ou '' para todas
+      formaPagamento  – valor do ENUM ou '' para todas
+      q               – busca livre em descricao
+    """
+    radiologia_id   = request.args.get("radiologiaId", "all")
+    periodo         = request.args.get("periodo", "mes_atual")
+    data_inicio     = request.args.get("dataInicio")
+    data_fim        = request.args.get("dataFim")
+    categoria       = request.args.get("categoria", "")
+    forma_pagamento = request.args.get("formaPagamento", "")
+    q               = request.args.get("q", "").strip()
+
+    di, df, _, _ = periodo_para_datas(periodo, data_inicio, data_fim)
+
+    rad_sql, rad_params = _filtro_radiologia_sql(radiologia_id, alias="i")
+
+    conditions = [f"i.data_investimento BETWEEN %s AND %s {rad_sql}"]
+    params     = [di, df] + rad_params
+
+    if categoria:
+        conditions.append("i.categoria = %s")
+        params.append(categoria)
+    if forma_pagamento:
+        conditions.append("i.forma_pagamento = %s")
+        params.append(forma_pagamento)
+    if q:
+        conditions.append("i.descricao LIKE %s")
+        params.append(f"%{q}%")
+
+    where = " AND ".join(conditions)
+    rows = query(
+        f"SELECT i.id, i.radiologia_id, r.nome AS radiologia_nome, "
+        f"i.data_investimento, i.descricao, i.categoria, i.valor, "
+        f"i.forma_pagamento, i.observacao, i.criado_por, i.criado_em "
+        f"FROM investimentos i "
+        f"LEFT JOIN radiologias r ON r.id = i.radiologia_id "
+        f"WHERE {where} "
+        f"ORDER BY i.data_investimento DESC, i.id DESC",
+        params
+    )
+
+    result = []
+    for row in (rows or []):
+        result.append({
+            "id":                row["id"],
+            "radiologiaId":      row["radiologia_id"],
+            "radiologiaNome":    row.get("radiologia_nome") or row["radiologia_id"],
+            "dataInvestimento":  str(row["data_investimento"]),
+            "descricao":         row["descricao"],
+            "categoria":         row["categoria"],
+            "valor":             to_decimal(row["valor"]),
+            "formaPagamento":    row["forma_pagamento"],
+            "observacao":        row.get("observacao") or "",
+            "criadoPor":         row.get("criado_por") or "",
+            "criadoEm":          str(row["criado_em"]) if row.get("criado_em") else "",
+        })
+    return ok(result)
+
+
+@app.route("/v1/investimentos/kpis", methods=["GET"])
+@require_admin
+def investimentos_kpis():
+    """
+    [API] GET /investimentos/kpis
+    Retorna os KPIs da aba Investimentos:
+      - totalInvestimentos  (float)
+      - maiorCategoria      { nome, valor }
+      - porDestino          [{ destino, valor, percentual }]
+
+    Aceita os mesmos filtros de /investimentos.
+    """
+    radiologia_id   = request.args.get("radiologiaId", "all")
+    periodo         = request.args.get("periodo", "mes_atual")
+    data_inicio     = request.args.get("dataInicio")
+    data_fim        = request.args.get("dataFim")
+    categoria       = request.args.get("categoria", "")
+    forma_pagamento = request.args.get("formaPagamento", "")
+    q               = request.args.get("q", "").strip()
+
+    di, df, _, _ = periodo_para_datas(periodo, data_inicio, data_fim)
+
+    rad_sql, rad_params = _filtro_radiologia_sql(radiologia_id, alias="i")
+
+    conditions = [f"i.data_investimento BETWEEN %s AND %s {rad_sql}"]
+    params     = [di, df] + rad_params
+
+    if categoria:
+        conditions.append("i.categoria = %s")
+        params.append(categoria)
+    if forma_pagamento:
+        conditions.append("i.forma_pagamento = %s")
+        params.append(forma_pagamento)
+    if q:
+        conditions.append("i.descricao LIKE %s")
+        params.append(f"%{q}%")
+
+    where = " AND ".join(conditions)
+
+    # Total geral
+    total_row = query(
+        f"SELECT COALESCE(SUM(i.valor), 0) AS total FROM investimentos i WHERE {where}",
+        params, fetch="one"
+    )
+    total_investimentos = to_decimal(total_row.get("total", 0)) if total_row else 0.0
+
+    # Maior categoria
+    cat_rows = query(
+        f"SELECT i.categoria, COALESCE(SUM(i.valor), 0) AS total "
+        f"FROM investimentos i WHERE {where} "
+        f"GROUP BY i.categoria ORDER BY total DESC",
+        params
+    )
+    maior_categoria = {"nome": "—", "valor": 0.0}
+    if cat_rows:
+        maior_categoria = {
+            "nome":  cat_rows[0]["categoria"],
+            "valor": to_decimal(cat_rows[0]["total"]),
+        }
+
+    # Breakdown por destino (radiologia)
+    destino_rows = query(
+        f"SELECT COALESCE(r.nome, i.radiologia_id) AS destino, "
+        f"COALESCE(SUM(i.valor), 0) AS total "
+        f"FROM investimentos i "
+        f"LEFT JOIN radiologias r ON r.id = i.radiologia_id "
+        f"WHERE {where} "
+        f"GROUP BY destino ORDER BY total DESC",
+        params
+    )
+    por_destino = []
+    for row in (destino_rows or []):
+        val = to_decimal(row["total"])
+        pct = round(val / total_investimentos * 100, 1) if total_investimentos else 0.0
+        por_destino.append({
+            "destino":     row["destino"],
+            "valor":       val,
+            "percentual":  pct,
+        })
+
+    return ok({
+        "totalInvestimentos": total_investimentos,
+        "maiorCategoria":     maior_categoria,
+        "porDestino":         por_destino,
+    })
+
+
+@app.route("/v1/investimentos", methods=["POST"])
+@require_admin
+def investimentos_criar():
+    """[API] POST /investimentos — Cria um novo investimento."""
+    data = request.get_json(silent=True) or {}
+
+    missing = validate_required(data, ["dataInvestimento", "descricao", "categoria", "valor", "formaPagamento", "radiologiaId"])
+    if missing:
+        return err(f"Campos obrigatórios ausentes: {', '.join(missing)}")
+
+    CATEGORIAS_VALIDAS = {'equipamento', 'imovel', 'reforma', 'tecnologia', 'marketing', 'pessoal', 'clinica_odontologica', 'outros'}
+    FORMAS_VALIDAS     = {'pix', 'dinheiro', 'cartao', 'transferencia', 'boleto', 'financiamento'}
+
+    if data["categoria"] not in CATEGORIAS_VALIDAS:
+        return err(f"Categoria inválida: '{data['categoria']}'. Valores aceitos: {', '.join(sorted(CATEGORIAS_VALIDAS))}")
+
+    if data["formaPagamento"] not in FORMAS_VALIDAS:
+        return err(f"Forma de pagamento inválida: '{data['formaPagamento']}'. Valores aceitos: {', '.join(sorted(FORMAS_VALIDAS))}")
+
+    try:
+        valor = float(data["valor"])
+        if valor <= 0:
+            return err("O valor do investimento deve ser maior que zero.")
+    except (ValueError, TypeError):
+        return err("Valor inválido.")
+
+    criado_por_id = g.user.get("id") or g.user.get("sub")
+    try:
+        criado_por_id = int(criado_por_id) if criado_por_id is not None else None
+    except (ValueError, TypeError):
+        criado_por_id = None
+
+    new_id = insert(
+        "INSERT INTO investimentos "
+        "(radiologia_id, data_investimento, descricao, categoria, valor, forma_pagamento, observacao, criado_por) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        (
+            data["radiologiaId"],
+            data["dataInvestimento"],
+            data["descricao"].strip(),
+            data["categoria"],
+            valor,
+            data["formaPagamento"],
+            (data.get("observacao") or "").strip() or None,
+            criado_por_id,
+        )
+    )
+    return created({"id": new_id}, "Investimento registrado com sucesso.")
+
+
+@app.route("/v1/investimentos/opcoes", methods=["GET"])
+@require_admin
+def investimentos_opcoes():
+    """[API] GET /investimentos/opcoes — Retorna os ENUMs válidos de categoria e forma_pagamento."""
+    row = query(
+        "SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = 'investimentos' "
+        "AND COLUMN_NAME IN ('categoria', 'forma_pagamento')",
+        (DB_NAME,)
+    )
+    result = {}
+    for col in (row or []):
+        # COLUMN_TYPE vem como: enum('equipamento','imovel','reforma')
+        raw = col["COLUMN_TYPE"]  # str
+        values = re.findall(r"'([^']+)'", raw)
+        result[col["COLUMN_NAME"]] = values
+
+    return ok({
+        "categorias":      result.get("categoria", []),
+        "formasPagamento": result.get("forma_pagamento", []),
+    })
+
+
+@app.route("/v1/investimentos/<int:investimento_id>", methods=["PUT"])
+@require_admin
+def investimentos_atualizar(investimento_id):
+    """[API] PUT /investimentos/:id — Atualiza um investimento existente."""
+    data = request.get_json(silent=True) or {}
+
+    row = query("SELECT id FROM investimentos WHERE id = %s", (investimento_id,), fetch="one")
+    if not row:
+        return not_found("Investimento não encontrado.")
+
+    fields, params = [], []
+    mapping = {
+        "dataInvestimento": "data_investimento",
+        "descricao":        "descricao",
+        "categoria":        "categoria",
+        "valor":            "valor",
+        "formaPagamento":   "forma_pagamento",
+        "observacao":       "observacao",
+        "radiologiaId":     "radiologia_id",
+    }
+    for js_key, db_col in mapping.items():
+        if js_key in data:
+            val = data[js_key]
+            if js_key == "valor":
+                val = float(val)
+            elif js_key == "descricao" and isinstance(val, str):
+                val = val.strip()
+            fields.append(f"{db_col} = %s")
+            params.append(val)
+
+    if not fields:
+        return err("Nenhum campo para atualizar.")
+
+    params.append(investimento_id)
+    query(f"UPDATE investimentos SET {', '.join(fields)} WHERE id = %s", params, fetch="none")
+    return ok({"id": investimento_id}, "Investimento atualizado com sucesso.")
+
+
+@app.route("/v1/investimentos/<int:investimento_id>", methods=["DELETE"])
+@require_admin
+def investimentos_excluir(investimento_id):
+    """[API] DELETE /investimentos/:id — Remove um investimento."""
+    row = query("SELECT id FROM investimentos WHERE id = %s", (investimento_id,), fetch="one")
+    if not row:
+        return not_found("Investimento não encontrado.")
+
+    query("DELETE FROM investimentos WHERE id = %s", (investimento_id,), fetch="none")
+    return ok({"id": investimento_id}, "Investimento excluído com sucesso.")
+
+
+# -----------------------------------------------------------------------------
 # TRATAMENTO GLOBAL DE ERROS
 # -----------------------------------------------------------------------------
 

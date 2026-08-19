@@ -1184,6 +1184,9 @@
       if (tab === 'saidas' && typeof window.SaidasModule?.onFiltersChange === 'function') {
         window.SaidasModule.onFiltersChange();
       }
+      if (tab === 'investimentos' && typeof window.InvestimentosModule?.onFiltersChange === 'function') {
+        window.InvestimentosModule.onFiltersChange();
+      }
     }
 
     async function init() {

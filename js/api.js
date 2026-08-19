@@ -2283,6 +2283,111 @@ const Api = (() => {
     }
 
     /* ===========================================================================
+       18. INVESTIMENTOS (somente admin)
+       =========================================================================== */
+
+    /**
+     * Lista investimentos com filtros.
+     *
+     * [API] GET /investimentos
+     *
+     * @param {object} filtros
+     * @param {string} filtros.radiologiaId
+     * @param {string} filtros.periodo
+     * @param {string} [filtros.dataInicio]
+     * @param {string} [filtros.dataFim]
+     * @param {string} [filtros.categoria]
+     * @param {string} [filtros.formaPagamento]
+     * @param {string} [filtros.q]             – busca por descrição
+     *
+     * Resposta esperada:
+     * [
+     *   {
+     *     id, radiologiaId, radiologiaNome,
+     *     dataInvestimento, descricao, categoria,
+     *     valor, formaPagamento, observacao,
+     *     criadoPor, criadoEm
+     *   }, ...
+     * ]
+     */
+    async function getInvestimentos(filtros = {}) {
+        const data = await request('/investimentos' + buildQuery(filtros));
+        return { data: Array.isArray(data) ? data : [] };
+    }
+
+    async function getInvestimentosOpcoes() {
+        const data = await request('/investimentos/opcoes');
+        return { data };
+    }
+
+    /**
+     * KPIs da aba Investimentos.
+     *
+     * [API] GET /investimentos/kpis
+     *
+     * Resposta esperada:
+     * {
+     *   totalInvestimentos: number,
+     *   maiorCategoria:     { nome: string, valor: number },
+     *   porDestino:         [{ destino, valor, percentual }, ...]
+     * }
+     */
+    async function getInvestimentosKPIs(filtros = {}) {
+        const data = await request('/investimentos/kpis' + buildQuery(filtros));
+        return { data };
+    }
+
+    /**
+     * Cria um novo investimento.
+     *
+     * [API] POST /investimentos
+     *
+     * @param {object} payload
+     * @param {string} payload.radiologiaId
+     * @param {string} payload.dataInvestimento – ISO date 'YYYY-MM-DD'
+     * @param {string} payload.descricao
+     * @param {string} payload.categoria
+     * @param {number} payload.valor
+     * @param {string} payload.formaPagamento
+     * @param {string} [payload.observacao]
+     */
+    async function postInvestimento(payload) {
+        const data = await request('/investimentos', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+        return { data };
+    }
+
+    /**
+     * Atualiza um investimento existente.
+     *
+     * [API] PUT /investimentos/:id
+     *
+     * @param {number} id
+     * @param {object} payload – campos a atualizar (mesmos do postInvestimento)
+     */
+    async function updateInvestimento(id, payload) {
+        const data = await request(`/investimentos/${id}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        });
+        return { data };
+    }
+
+    /**
+     * Remove um investimento.
+     *
+     * [API] DELETE /investimentos/:id
+     *
+     * @param {number} id
+     */
+    async function deleteInvestimento(id) {
+        const data = await request(`/investimentos/${id}`, { method: 'DELETE' });
+        return { data };
+    }
+
+    /* ===========================================================================
        INTERFACE PÚBLICA
        =========================================================================== */
     return {
@@ -2410,6 +2515,14 @@ const Api = (() => {
         postSaida,
         updateSaida,
         deleteSaida,
+
+        // 18. Investimentos
+        getInvestimentos,
+        getInvestimentosKPIs,
+        getInvestimentosOpcoes,
+        postInvestimento,
+        updateInvestimento,
+        deleteInvestimento,
 
         // 17. Outros
         deleteAgendamento,
