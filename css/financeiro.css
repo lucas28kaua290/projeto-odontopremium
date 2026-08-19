@@ -3296,12 +3296,76 @@ td.td-change {
   position: relative;
   width: 110px; /* Aumentado de 85px para 110px */
   height: 110px;
+  min-width: 110px;
+  max-width: 110px;
+  min-height: 110px;
+  max-height: 110px;
   flex-shrink: 0;
 }
 
 .saidas-pizza-wrap canvas {
+  position: absolute !important;
+  top: 0;
+  left: 0;
   width: 100% !important;
   height: 100% !important;
+}
+
+/* Mini-lista de formas de pagamento (Card 1 — Total Investido) */
+.investimentos-forma-minilist {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  max-height: 62px;
+  overflow-y: auto;
+}
+
+.investimentos-forma-minilist::-webkit-scrollbar {
+  width: 4px;
+}
+
+.investimentos-forma-minilist::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 4px;
+}
+
+.investimentos-forma-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.75rem;
+}
+
+.investimentos-forma-item__left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text-muted);
+}
+
+.investimentos-forma-item__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.investimentos-forma-item__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.investimentos-forma-item__val {
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Legenda Estilizada da Pizza */

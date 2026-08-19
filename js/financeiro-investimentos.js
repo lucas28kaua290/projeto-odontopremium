@@ -284,10 +284,36 @@
       }
 
       renderPizza(d.porDestino || []);
+      renderFormaMiniList(d.porFormaPagamento || []);
 
     } catch (err) {
       console.error('[Investimentos] KPIs:', err);
     }
+  }
+
+  /* ─────────────────────────────────────────────────────────
+     MINI-LISTA — formas de pagamento (Card 1 - Total Investido)
+  ───────────────────────────────────────────────────────── */
+  function renderFormaMiniList(data) {
+    const el = document.getElementById('investimentosFormaMiniList');
+    if (!el) return;
+
+    const items = (data || []).filter(i => i.valor > 0);
+
+    if (!items.length) {
+      el.innerHTML = '';
+      return;
+    }
+
+    el.innerHTML = items.map((item, i) => `
+      <div class="investimentos-forma-item">
+        <span class="investimentos-forma-item__left">
+          <span class="investimentos-forma-item__dot" style="background:${CORES_PIZZA[i % CORES_PIZZA.length]}"></span>
+          <span class="investimentos-forma-item__label">${escHtml(labelForma(item.forma))}</span>
+        </span>
+        <span class="investimentos-forma-item__val">${fmt(item.valor)}</span>
+      </div>
+    `).join('');
   }
 
   /* ─────────────────────────────────────────────────────────

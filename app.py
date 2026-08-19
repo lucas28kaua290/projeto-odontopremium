@@ -4375,10 +4375,28 @@ def investimentos_kpis():
             "percentual":  pct,
         })
 
+    # Breakdown por forma de pagamento
+    forma_rows = query(
+        f"SELECT i.forma_pagamento, COALESCE(SUM(i.valor), 0) AS total "
+        f"FROM investimentos i WHERE {where} "
+        f"GROUP BY i.forma_pagamento ORDER BY total DESC",
+        params
+    )
+    por_forma = []
+    for row in (forma_rows or []):
+        val = to_decimal(row["total"])
+        pct = round(val / total_investimentos * 100, 1) if total_investimentos else 0.0
+        por_forma.append({
+            "forma":       row["forma_pagamento"],
+            "valor":       val,
+            "percentual":  pct,
+        })
+
     return ok({
         "totalInvestimentos": total_investimentos,
         "maiorCategoria":     maior_categoria,
         "porDestino":         por_destino,
+        "porFormaPagamento":  por_forma,
     })
 
 
