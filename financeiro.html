@@ -1537,6 +1537,135 @@
       </div>
     </div>
   </div>
+
+  <!-- =======================================================
+     MODAL: CADASTRO / EDIÇÃO DE INVESTIMENTO
+  ======================================================== -->
+  <div class="modal-backdrop" id="modalInvestimentoBackdrop" hidden aria-hidden="true">
+    <div class="modal modal--md" id="modalInvestimento" role="dialog" aria-modal="true"
+      aria-labelledby="modalInvestimentoTitle">
+
+      <div class="modal__header">
+        <h2 class="modal__title" id="modalInvestimentoTitle">Novo Investimento</h2>
+        <button type="button" class="modal__close" id="modalInvestimentoClose" aria-label="Fechar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal__body">
+        <input type="hidden" id="investimentoEditId">
+
+        <div class="modal-form-grid modal-form-grid--2">
+
+          <!-- Data -->
+          <div class="form-field">
+            <label class="form-label" for="investimentoData">Data <span class="form-required">*</span></label>
+            <input type="date" id="investimentoData" class="form-input" required>
+          </div>
+
+          <!-- Valor -->
+          <div class="form-field">
+            <label class="form-label" for="investimentoValor">Valor <span class="form-required">*</span></label>
+            <div class="form-input-money-wrap">
+              <span class="form-input-money-prefix">R$</span>
+              <input type="text" id="investimentoValor" class="form-input form-input--money" placeholder="0,00"
+                inputmode="numeric" required>
+            </div>
+          </div>
+
+          <!-- Descrição (full width) -->
+          <div class="form-field form-field--full">
+            <label class="form-label" for="investimentoDescricao">Descrição <span
+                class="form-required">*</span></label>
+            <input type="text" id="investimentoDescricao" class="form-input"
+              placeholder="O que foi investido?" required maxlength="200">
+          </div>
+
+          <!-- Categoria -->
+          <div class="form-field">
+            <label class="form-label" for="investimentoCategoria">Categoria <span
+                class="form-required">*</span></label>
+            <div class="period-select-wrapper">
+              <select id="investimentoCategoria" class="period-select form-input" required>
+                <option value="">Selecione...</option>
+                <option value="equipamento">Equipamento</option>
+                <option value="imovel">Imóvel</option>
+                <option value="reforma">Reforma</option>
+                <option value="tecnologia">Tecnologia</option>
+                <option value="marketing">Marketing</option>
+                <option value="pessoal">Pessoal</option>
+                <option value="clinica_odontologica">Clínica Odontológica</option>
+                <option value="outros">Outros</option>
+              </select>
+              <svg class="period-select__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+
+          <!-- Tipo de Pagamento -->
+          <div class="form-field">
+            <label class="form-label" for="investimentoForma">Tipo de Pagamento <span
+                class="form-required">*</span></label>
+            <div class="period-select-wrapper">
+              <select id="investimentoForma" class="period-select form-input" required>
+                <option value="">Selecione...</option>
+                <option value="pix">PIX</option>
+                <option value="dinheiro">Dinheiro</option>
+                <option value="cartao">Cartão</option>
+                <option value="transferencia">Transferência</option>
+                <option value="boleto">Boleto</option>
+                <option value="financiamento">Financiamento</option>
+              </select>
+              <svg class="period-select__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+
+          <!-- Destino (admin escolhe; não-admin fixo) -->
+          <div class="form-field form-field--full" id="investimentoDestinoField">
+            <label class="form-label" for="investimentoDestino">Destino <span
+                class="form-required">*</span></label>
+            <div class="period-select-wrapper">
+              <select id="investimentoDestino" class="period-select form-input" required>
+                <!-- Populado pelo JS -->
+              </select>
+              <svg class="period-select__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+
+          <!-- Observação (full width, opcional) -->
+          <div class="form-field form-field--full">
+            <label class="form-label" for="investimentoObservacao">Observação <span
+                class="form-optional">(opcional)</span></label>
+            <textarea id="investimentoObservacao" class="form-input form-input--textarea"
+              placeholder="Algum detalhe adicional..." rows="3" maxlength="500"></textarea>
+          </div>
+
+        </div>
+
+        <!-- Resumo inline antes de salvar -->
+        <div class="saida-modal-preview" id="investimentoModalPreview" hidden></div>
+
+      </div>
+
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" id="modalInvestimentoCancel">Cancelar</button>
+        <button type="button" class="btn btn--primary" id="modalInvestimentoConfirm">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" />
+          </svg>
+          Salvar Investimento
+        </button>
+      </div>
+    </div>
+  </div>
   <!-- SCRIPTS -->
 
   <script src="js/auth.js"></script>

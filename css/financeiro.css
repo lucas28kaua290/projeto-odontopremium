@@ -3453,12 +3453,20 @@ td.td-change {
 }
 
 .fin-kpi-card-saida .chart-wrap,
-.fin-kpi-card-saida canvas {
+.fin-kpi-card-saida canvas:not(.saidas-pizza-wrap canvas) {
   flex: 1 1 auto;
   min-height: 0;
   max-height: 140px;
   width: 100% !important;
   height: 140px !important;
+}
+
+/* Gráfico de pizza (dentro do wrap quadrado) nunca deve ser esticado
+   pela regra genérica acima — mantém proporção 1:1, igual à tela de Saídas. */
+.fin-kpi-card-saida .saidas-pizza-wrap canvas {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none;
 }
 
 
@@ -3474,7 +3482,7 @@ td.td-change {
     min-height: 120px;
   }
 
-  .fin-kpi-card-saida canvas {
+  .fin-kpi-card-saida canvas:not(.saidas-pizza-wrap canvas) {
     max-height: 160px;
     height: 160px !important;
   }

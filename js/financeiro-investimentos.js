@@ -40,8 +40,13 @@
 
   // Fallback de labels (usado até as opções reais do banco chegarem)
   const LABEL_MAP = {
+    // categorias
+    equipamento: 'Equipamento', imovel: 'Imóvel', reforma: 'Reforma',
+    tecnologia: 'Tecnologia', marketing: 'Marketing', pessoal: 'Pessoal',
+    clinica_odontologica: 'Clínica Odontológica', outros: 'Outros',
+    // formas
     pix: 'PIX', dinheiro: 'Dinheiro', cartao: 'Cartão',
-    transferencia: 'Transferência', boleto: 'Boleto',
+    transferencia: 'Transferência', boleto: 'Boleto', financiamento: 'Financiamento',
   };
 
   /* ─────────────────────────────────────────────────────────
@@ -52,6 +57,7 @@
     pizzaChart: null,           // instância Chart.js
     radiologias: [],            // [{ id, nome }]
     isAdmin: false,
+    radiologiaFixa: null,       // id para não-admin (defensivo — aba é admin-only)
     // filtros ativos
     periodo: 'mes_atual',
     customStart: null,
@@ -91,6 +97,17 @@
 
   function labelForma(v) {
     return LABELS_FORMA[v] || LABEL_MAP[v] || v || '--';
+  }
+
+  function unmaskMoney(str) {
+    return parseFloat(String(str).replace(/\./g, '').replace(',', '.')) || 0;
+  }
+
+  function maskMoney(num) {
+    if (!num && num !== 0) return '';
+    return new Intl.NumberFormat('pt-BR', {
+      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }).format(num);
   }
 
   function escHtml(str) {
@@ -378,8 +395,7 @@
         const id = Number(btn.dataset.investimentoEdit);
         const row = S._rows.find(r => r.id === id);
         if (row) {
-          // TODO: abrir modal de edição (próxima etapa)
-          console.info('[Investimentos] editar (modal ainda não implementado):', row);
+          Modal.open(row);
         }
       });
     });
@@ -507,6 +523,151 @@
   }
 
   /* ─────────────────────────────────────────────────────────
+     MODAL
+  ───────────────────────────────────────────────────────── */
+  const Modal = (() => {
+    function el(id) { return document.getElementById(id); }
+
+    function applyMoneyMask(input) {
+      input.addEventListener('input', () => {
+        const raw = input.value.replace(/\D/g, '') || '0';
+        const num = parseInt(raw, 10) / 100;
+        input.value = num === 0 ? '' : maskMoney(num);
+      });
+    }
+
+    function populateDestinoSelect() {
+      const sel = el('investimentoDestino');
+      if (!sel) return;
+      sel.innerHTML = '';
+      if (S.isAdmin) {
+        S.radiologias.forEach(r => {
+          const opt = document.createElement('option');
+          opt.value = r.id;
+          opt.textContent = r.nome;
+          sel.appendChild(opt);
+        });
+        sel.disabled = false;
+      } else {
+        const r = S.radiologias.find(x => x.id === S.radiologiaFixa) || { id: S.radiologiaFixa, nome: S.radiologiaFixa };
+        const opt = document.createElement('option');
+        opt.value = r.id;
+        opt.textContent = r.nome;
+        sel.appendChild(opt);
+        sel.disabled = true;
+      }
+    }
+
+    function open(row) {
+      const isEdit = !!row;
+      el('modalInvestimentoTitle').textContent = isEdit ? 'Editar Investimento' : 'Novo Investimento';
+      el('investimentoEditId').value = isEdit ? row.id : '';
+
+      // campos
+      el('investimentoData').value = isEdit ? String(row.dataInvestimento).split('T')[0] : today();
+      el('investimentoDescricao').value = isEdit ? (row.descricao || '') : '';
+      el('investimentoCategoria').value = isEdit ? (row.categoria || '') : '';
+      el('investimentoForma').value = isEdit ? (row.formaPagamento || '') : '';
+      el('investimentoValor').value = isEdit ? maskMoney(row.valor) : '';
+      el('investimentoObservacao').value = isEdit ? (row.observacao || '') : '';
+
+      populateDestinoSelect();
+      if (isEdit && S.isAdmin) {
+        el('investimentoDestino').value = row.radiologiaId || '';
+      }
+
+      // preview
+      const prev = el('investimentoModalPreview');
+      if (prev) prev.hidden = true;
+
+      const backdrop = el('modalInvestimentoBackdrop');
+      backdrop.hidden = false;
+      backdrop.removeAttribute('aria-hidden');
+      el('investimentoData').focus();
+    }
+
+    function close() {
+      const backdrop = el('modalInvestimentoBackdrop');
+      if (backdrop) { backdrop.hidden = true; backdrop.setAttribute('aria-hidden', 'true'); }
+    }
+
+    async function save() {
+      // validação
+      const data = el('investimentoData').value;
+      const desc = el('investimentoDescricao').value.trim();
+      const cat = el('investimentoCategoria').value;
+      const forma = el('investimentoForma').value;
+      const valStr = el('investimentoValor').value;
+      const obs = el('investimentoObservacao').value.trim();
+      const radioId = el('investimentoDestino').value;
+      const editId = el('investimentoEditId').value;
+      const valor = unmaskMoney(valStr);
+
+      if (!data || !desc || !cat || !forma || !valor || !radioId) {
+        toast('Preencha todos os campos obrigatórios.', 'error');
+        return;
+      }
+
+      const payload = {
+        radiologiaId: radioId,
+        dataInvestimento: data,
+        descricao: desc,
+        categoria: cat,
+        valor: valor,
+        formaPagamento: forma,
+        observacao: obs || undefined,
+      };
+
+      const confirmBtn = el('modalInvestimentoConfirm');
+      if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Salvando...'; }
+
+      try {
+        if (editId) {
+          await Api.updateInvestimento(Number(editId), payload);
+          toast('Investimento atualizado com sucesso.', 'success');
+        } else {
+          await Api.postInvestimento(payload);
+          toast('Investimento cadastrado com sucesso.', 'success');
+        }
+        close();
+        reload();
+      } catch (err) {
+        toast('Erro ao salvar investimento. Tente novamente.', 'error');
+        console.error('[Investimentos] save:', err);
+      } finally {
+        if (confirmBtn) {
+          confirmBtn.disabled = false;
+          confirmBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Salvar Investimento`;
+        }
+      }
+    }
+
+    function bind() {
+      const backdrop = el('modalInvestimentoBackdrop');
+      if (!backdrop) return;
+
+      el('modalInvestimentoClose')?.addEventListener('click', close);
+      el('modalInvestimentoCancel')?.addEventListener('click', close);
+      el('modalInvestimentoConfirm')?.addEventListener('click', save);
+      backdrop.addEventListener('click', e => { if (e.target === backdrop) close(); });
+
+      const valorInput = el('investimentoValor');
+      if (valorInput) applyMoneyMask(valorInput);
+
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !backdrop.hidden) close();
+      });
+    }
+
+    return { open, close, bind };
+  })();
+
+  /* ─────────────────────────────────────────────────────────
      EXPORT CSV
   ───────────────────────────────────────────────────────── */
   function exportCSV() {
@@ -588,9 +749,9 @@
     // Exportar CSV
     document.getElementById('btnExportInvestimentos')?.addEventListener('click', exportCSV);
 
-    // Botão "Novo Investimento" — modal será implementado em etapa futura
+    // Botão "Novo Investimento"
     document.getElementById('btnNovoInvestimento')?.addEventListener('click', () => {
-      toast('Cadastro de investimento em breve.', 'info');
+      Modal.open(null);
     });
   }
 
@@ -694,6 +855,10 @@
       _populateSelect('investimentosCategoriaFilter', CATEGORIAS, 'Todas as categorias');
       _populateSelect('investimentosFormaFilter', FORMAS, 'Todas as formas');
 
+      // Popula os <select> do modal de cadastro
+      _populateSelect('investimentoCategoria', CATEGORIAS, 'Selecione...');
+      _populateSelect('investimentoForma', FORMAS, 'Selecione...');
+
     } catch (err) {
       console.warn('[Investimentos] Não foi possível carregar opções de ENUM:', err);
     }
@@ -703,6 +868,9 @@
 
     // Inicializa filtros da aba
     initFiltrosAba();
+
+    // Binda modal
+    Modal.bind();
 
     // Hookea a aba
     hookTab();
