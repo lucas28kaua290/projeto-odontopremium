@@ -150,10 +150,16 @@
   }
 
   function buildFiltros() {
+    // Se houver um intervalo personalizado ativo (customStart + customEnd),
+    // o período enviado ao backend precisa ser 'custom' — independente do
+    // valor que estiver selecionado no <select id="periodFilter">, que não
+    // possui essa opção. Mesmo critério usado em financeiro.js (Visão Geral)
+    // e em financeiro-investimentos.js.
+    const usandoRange = !!(S.customStart && S.customEnd);
     const base = {
-      periodo: S.periodo,
-      dataInicio: S.customStart || undefined,
-      dataFim: S.customEnd || undefined,
+      periodo: usandoRange ? 'custom' : S.periodo,
+      dataInicio: usandoRange ? S.customStart : undefined,
+      dataFim: usandoRange ? S.customEnd : undefined,
       categoria: S.categoria || undefined,
       formaPagamento: S.forma || undefined,
       q: S.q || undefined,
@@ -730,44 +736,37 @@
   ───────────────────────────────────────────────────────── */
   function syncPeriodo() {
     const periodoSel = document.getElementById('periodFilter');
+
+    // NOTA: tanto o <select id="periodFilter"> quanto o botão
+    // #applyCustomRange são globais e já têm listeners no financeiro.js,
+    // que atualizam o State global e disparam onFiltersChange() →
+    // SaidasModule.onFiltersChange(). Registrar listeners próprios aqui
+    // para os mesmos elementos causava dois reload() concorrentes no mesmo
+    // clique/troca (race condition): a tela mostrava o filtro novo por um
+    // instante e "voltava" para o antigo, dependendo de qual resposta HTTP
+    // chegava por último. Por isso este módulo não escuta mais
+    // 'change'/'click' nesses elementos — ele apenas lê o valor atual do
+    // select (abaixo) e dos inputs de data (_syncPeriodoCustomGlobal)
+    // sempre que onFiltersChange() é chamado.
+
+    // Estado inicial: reflete o valor atual do select global.
+    S.periodo = periodoSel?.value || 'mes_atual';
+  }
+
+  // Lê o intervalo personalizado direto dos inputs do DOM (fonte única de
+  // verdade — evita depender de um segundo listener no botão Aplicar).
+  function _syncPeriodoCustomGlobal() {
     const customStart = document.getElementById('customStart');
     const customEnd = document.getElementById('customEnd');
-
-    function update() {
-      S.periodo = periodoSel?.value || 'mes_atual';
-      S.customStart = S.periodo === 'custom' ? (customStart?.value || null) : null;
-      S.customEnd = S.periodo === 'custom' ? (customEnd?.value || null) : null;
+    const start = customStart?.value || '';
+    const end = customEnd?.value || '';
+    if (start && end && end >= start) {
+      S.customStart = start;
+      S.customEnd = end;
+    } else {
+      S.customStart = null;
+      S.customEnd = null;
     }
-
-    // Helper: verifica se o painel Saídas está visível
-    function saidasAtiva() {
-      return !document.getElementById('tab-saidas')?.classList.contains('fin-panel--hidden');
-    }
-
-    periodoSel?.addEventListener('change', () => {
-      update();
-      if (saidasAtiva()) reload();
-    });
-
-    const btnApply = document.getElementById('applyCustomRange');
-    btnApply?.addEventListener('click', () => {
-      const start = customStart?.value;
-      const end = customEnd?.value;
-
-      if (start && end && end >= start && saidasAtiva()) {
-
-        setTimeout(() => {
-          S.customStart = start;
-          S.customEnd = end;
-          reload();
-        }, 0);
-      }
-    });
-
-    customStart?.addEventListener('change', () => { update(); });
-    customEnd?.addEventListener('change', () => { update(); });
-
-    update(); // lê o valor atual ao inicializar
   }
 
   /* ─────────────────────────────────────────────────────────
@@ -790,38 +789,18 @@
     const tabBtn = document.querySelector('.fin-tab[data-tab="saidas"]');
     if (!tabBtn) return;
 
-    /** Lê todo o estado de filtro global (periodo + range + radiologia) */
-    function syncEstadoGlobal() {
-      const periodoSel = document.getElementById('periodFilter');
-      const customStart = document.getElementById('customStart');
-      const customEnd = document.getElementById('customEnd');
-
-      S.periodo = periodoSel?.value || 'mes_atual';
-
-      // Se o select está em 'custom' E as datas estão preenchidas, usa range
-      if (S.periodo === 'custom' && customStart?.value && customEnd?.value) {
-        S.customStart = customStart.value;
-        S.customEnd = customEnd.value;
-      } else if (S.periodo !== 'custom') {
-        // Atalho selecionado: limpa o range para não sobrepor
-        S.customStart = null;
-        S.customEnd = null;
-      }
-      // Obs: se periodo === 'custom' mas as datas estão vazias, mantém o que já tinha
-
-      // Sincroniza radiologia global (pills) com o estado local do módulo
-      if (S.isAdmin) {
-        // Lê o pill ativo do financeiro.js via data-radio
-        const activePill = document.querySelector('.pill.is-active[data-radio]');
-        if (activePill) {
-          S.radiologiaId = activePill.dataset.radio === 'all' ? null : activePill.dataset.radio;
-        }
-      }
-    }
-
     tabBtn.addEventListener('click', () => {
       S.initialized = true;
-      S.periodo = document.getElementById('periodFilter')?.value || 'mes_atual';
+      // Só sincroniza S.periodo com o <select> se não houver um intervalo
+      // personalizado ativo — senão o range aplicado seria perdido ao
+      // reabrir a aba (buildFiltros() já decide 'custom' quando necessário).
+      if (!(S.customStart && S.customEnd)) {
+        S.periodo = document.getElementById('periodFilter')?.value || 'mes_atual';
+        // Cobre o caso do usuário aplicar um período personalizado antes de
+        // ter aberto a aba Saídas pela primeira vez (onFiltersChange era
+        // ignorado enquanto !S.initialized).
+        _syncPeriodoCustomGlobal();
+      }
       _syncRadiologiaGlobal();
       reload();
     });
@@ -898,7 +877,9 @@
   window.SaidasModule = {
     onFiltersChange() {
       if (!S.initialized) return; // aba ainda não foi aberta, ignora
+      S.periodo = document.getElementById('periodFilter')?.value || 'mes_atual';
       _syncRadiologiaGlobal();
+      _syncPeriodoCustomGlobal();
       reload();
     },
   };
