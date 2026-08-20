@@ -160,10 +160,15 @@
   }
 
   function buildFiltros() {
+    // Se houver um intervalo personalizado ativo (customStart + customEnd),
+    // o período enviado ao backend precisa ser 'custom' — independente do
+    // valor que estiver selecionado no <select id="periodFilter">, que não
+    // possui essa opção. Mesmo critério usado em financeiro.js (Visão Geral).
+    const usandoRange = !!(S.customStart && S.customEnd);
     return {
-      periodo: S.periodo,
-      dataInicio: S.customStart || undefined,
-      dataFim: S.customEnd || undefined,
+      periodo: usandoRange ? 'custom' : S.periodo,
+      dataInicio: usandoRange ? S.customStart : undefined,
+      dataFim: usandoRange ? S.customEnd : undefined,
       radiologiaId: S.radiologiaId || undefined,
       categoria: S.categoria || undefined,
       formaPagamento: S.forma || undefined,
@@ -764,39 +769,44 @@
     const customStart = document.getElementById('customStart');
     const customEnd = document.getElementById('customEnd');
 
-    function update() {
-      S.periodo = periodoSel?.value || 'mes_atual';
-      S.customStart = S.periodo === 'custom' ? (customStart?.value || null) : null;
-      S.customEnd = S.periodo === 'custom' ? (customEnd?.value || null) : null;
-    }
-
     function investimentosAtiva() {
       return !document.getElementById('tab-investimentos')?.classList.contains('fin-panel--hidden');
     }
 
+    // Select de atalhos (Hoje, Ontem, Esta semana, Este mês, Mês passado,
+    // Últimos 30 dias, Trimestre, Semestre, Ano). O <select> não possui
+    // option "custom" — o período personalizado é controlado apenas pelos
+    // inputs de data + botão Aplicar (ver abaixo). Ao escolher um atalho,
+    // qualquer intervalo personalizado ativo é limpo, igual à Visão Geral.
     periodoSel?.addEventListener('change', () => {
-      update();
+      S.periodo = periodoSel.value || 'mes_atual';
+      S.customStart = null;
+      S.customEnd = null;
+      if (customStart) customStart.value = '';
+      if (customEnd) customEnd.value = '';
       if (investimentosAtiva()) reload();
     });
 
+    // Botão Aplicar — fixa o intervalo personalizado. buildFiltros() detecta
+    // customStart+customEnd e envia periodo:'custom' ao backend automaticamente.
     const btnApply = document.getElementById('applyCustomRange');
     btnApply?.addEventListener('click', () => {
       const start = customStart?.value;
       const end = customEnd?.value;
 
       if (start && end && end >= start && investimentosAtiva()) {
-        setTimeout(() => {
-          S.customStart = start;
-          S.customEnd = end;
-          reload();
-        }, 0);
+        S.customStart = start;
+        S.customEnd = end;
+        reload();
       }
     });
 
-    customStart?.addEventListener('change', () => { update(); });
-    customEnd?.addEventListener('change', () => { update(); });
+    // Os inputs de data, por si só, não disparam reload — apenas o botão
+    // Aplicar fixa o intervalo. Isso espelha o comportamento da Visão Geral
+    // (financeiro.js), onde "cada campo guarda apenas o seu próprio valor".
 
-    update();
+    // Estado inicial: reflete o valor atual do select global.
+    S.periodo = periodoSel?.value || 'mes_atual';
   }
 
   /* ─────────────────────────────────────────────────────────
@@ -808,7 +818,12 @@
 
     tabBtn.addEventListener('click', () => {
       S.initialized = true;
-      S.periodo = document.getElementById('periodFilter')?.value || 'mes_atual';
+      // Só sincroniza S.periodo com o <select> se não houver um intervalo
+      // personalizado ativo — senão o range aplicado seria perdido ao
+      // reabrir a aba (buildFiltros() já decide 'custom' quando necessário).
+      if (!(S.customStart && S.customEnd)) {
+        S.periodo = document.getElementById('periodFilter')?.value || 'mes_atual';
+      }
       _syncRadiologiaGlobal();
       reload();
     });
