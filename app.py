@@ -282,6 +282,11 @@ def rows_to_list(cursor, rows):
     return [row_to_dict(cursor, r) for r in rows]
 
 
+def _ultimo_dia_do_mes(year: int, month: int) -> int:
+    if month == 12:
+        return 31
+    return (datetime.date(year, month+1, 1) - datetime.timedelta(days=1)).day
+
 def periodo_para_datas(periodo: str, data_inicio: str = None, data_fim: str = None):
     hoje = datetime.date.today()
 
@@ -293,38 +298,83 @@ def periodo_para_datas(periodo: str, data_inicio: str = None, data_fim: str = No
 
     if periodo == "dia":
         di = df = hoje
-    elif periodo == "ontem":                       # ← NOVO
+        pi = pf = hoje - datetime.timedelta(days=1)
+        return di, df, pi, pf
+
+    elif periodo == "ontem":
         di = df = hoje - datetime.timedelta(days=1)
-    elif periodo == "semana":                      # ← NOVO (seg até hoje)
+        pi = pf = hoje - datetime.timedelta(days=2)
+        return di, df, pi, pf
+
+    elif periodo == "semana":
         di = hoje - datetime.timedelta(days=hoje.weekday())
         df = hoje
+        delta = (df - di).days + 1
+        pi = di - datetime.timedelta(days=7)
+        pf = df - datetime.timedelta(days=7)
+        return di, df, pi, pf
+
     elif periodo == "mes_atual":
+        # Período atual: dia 1 do mês até hoje (parcial)
         di = hoje.replace(day=1)
         df = hoje
-    elif periodo == "mes_passado":                 # ← NOVO
+        # Período anterior: mesmos dias (1 → hoje.day) do mês passado
+        # Garante comparação justa: nunca compara parcial com mês cheio
+        primeiro_mes_passado = (hoje.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+        dia_equiv = min(hoje.day, _ultimo_dia_do_mes(primeiro_mes_passado.year, primeiro_mes_passado.month))
+        pi = primeiro_mes_passado
+        pf = primeiro_mes_passado.replace(day=dia_equiv)
+        return di, df, pi, pf
+
+    elif periodo == "mes_passado":
         primeiro_deste = hoje.replace(day=1)
-        df = primeiro_deste - datetime.timedelta(days=1)
-        di = df.replace(day=1)
+        df = primeiro_deste - datetime.timedelta(days=1)   # último dia do mês passado
+        di = df.replace(day=1)                              # primeiro dia do mês passado
+        # Anterior: mês retrasado completo (mesmo número de dias)
+        df_ant = di - datetime.timedelta(days=1)
+        di_ant = df_ant.replace(day=1)
+        return di, df, di_ant, df_ant
+
     elif periodo == "ultimos_30":
         di = hoje - datetime.timedelta(days=29)
         df = hoje
+        pi = di - datetime.timedelta(days=30)
+        pf = df - datetime.timedelta(days=30)
+        return di, df, pi, pf
+
     elif periodo == "trimestre":
         di = hoje - datetime.timedelta(days=89)
         df = hoje
+        pi = di - datetime.timedelta(days=90)
+        pf = df - datetime.timedelta(days=90)
+        return di, df, pi, pf
+
     elif periodo == "semestre":
         di = hoje - datetime.timedelta(days=179)
         df = hoje
+        pi = di - datetime.timedelta(days=180)
+        pf = df - datetime.timedelta(days=180)
+        return di, df, pi, pf
+
     elif periodo == "ano":
+        # Período atual: 1º de janeiro até hoje (parcial)
         di = hoje.replace(month=1, day=1)
         df = hoje
+        # Período anterior: mesmo intervalo (1/jan → mesmo dia) do ano passado
+        # Garante comparação justa: nunca compara YTD parcial com ano cheio
+        pi = di.replace(year=di.year - 1)
+        pf = df.replace(year=df.year - 1)
+        return di, df, pi, pf
+
     else:
+        # Fallback: mes_atual
         di = hoje.replace(day=1)
         df = hoje
-
-    delta = (df - di).days + 1
-    pi = di - datetime.timedelta(days=delta)
-    pf = df - datetime.timedelta(days=delta)
-    return di, df, pi, pf
+        primeiro_mes_passado = (hoje.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+        dia_equiv = min(hoje.day, _ultimo_dia_do_mes(primeiro_mes_passado.year, primeiro_mes_passado.month))
+        pi = primeiro_mes_passado
+        pf = primeiro_mes_passado.replace(day=dia_equiv)
+        return di, df, pi, pf
 
 
 def variacao_percentual(atual: float, anterior: float) -> float:

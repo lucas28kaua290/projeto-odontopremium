@@ -2323,7 +2323,7 @@
         kpiM.querySelector('[data-field="value"]').textContent = H.currency(metaMensal);
         kpiM.querySelector('[data-field="context"]').textContent = faltaMes > 0
           ? `${H.currency(realizadoMensal)} realizado · faltam ${H.currency(faltaMes)}`
-          : `${H.currency(realizadoMensal)} realizado · meta batida! 🎯`;
+          : `${H.currency(realizadoMensal)} realizado`;
 
         const fill = document.getElementById('goalMonthlyFill');
         const lbl = document.getElementById('goalMonthlyLabel');

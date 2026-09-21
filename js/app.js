@@ -679,7 +679,7 @@ const Charts = (() => {
     // Pega o nome real a partir da pill ativa no DOM (evita depender do estado isolado)
     const pillAtiva = document.querySelector('#radiologyFilters .pill.is-active');
     const nomeRadiologia = pillAtiva ? pillAtiva.textContent.trim() : (state.radiologiaSelecionada === 'all' ? 'Todas as Radiologias' : state.radiologiaSelecionada);
-    const labelPeriodo = { mes_atual: 'mês atual', ultimos_30: 'últimos 30 dias', trimestre: 'trimestre', semestre: 'semestre', ano: 'ano', custom: 'período personalizado' }[state.periodo] || 'período selecionado';
+    const labelPeriodo = { dia: 'hoje', ontem: 'ontem', semana: 'esta semana', mes_atual: 'mês atual', mes_passado: 'mês passado', ultimos_30: 'últimos 30 dias', trimestre: 'trimestre', semestre: 'semestre', ano: 'ano', custom: 'período personalizado' }[state.periodo] || 'período selecionado';
     const isAll = state.radiologiaSelecionada === 'all';
 
     const lineTitle = document.getElementById('lineChartTitle');
@@ -813,7 +813,7 @@ const ExamAnalysis = (() => {
     const data = res.data;
     if (!data) return;
 
-    const labelPer = { mes_atual: 'mês atual', ultimos_30: 'últimos 30 dias', trimestre: 'trimestre', semestre: 'semestre', ano: 'ano', custom: 'período personalizado' }[state.periodo] || 'período selecionado';
+    const labelPer = { dia: 'hoje', ontem: 'ontem', semana: 'esta semana', mes_atual: 'mês atual', mes_passado: 'mês passado', ultimos_30: 'últimos 30 dias', trimestre: 'trimestre', semestre: 'semestre', ano: 'ano', custom: 'período personalizado' }[state.periodo] || 'período selecionado';
     const pillAtivaExam = document.querySelector('#radiologyFilters .pill.is-active');
     const nomeRad = state.radiologiaSelecionada === 'all'
       ? 'Todas as Radiologias'
