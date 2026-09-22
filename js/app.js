@@ -1176,7 +1176,7 @@ const ExamAnalysis = (() => {
     const variacaoGeral = data.variacaoGeral || 0;
     grid.appendChild(buildHighlightBox(
       'Crescimento no período',
-      `${variacaoGeral >= 0 ? '+' : ''}${variacaoGeral.toFixed(1)}% exames`,
+      `${variacaoGeral >= 0 ? '+' : ''}${variacaoGeral.toFixed(2)}% exames`,
       'vs. período anterior'
     ));
   }
