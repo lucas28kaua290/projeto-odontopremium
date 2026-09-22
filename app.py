@@ -1391,6 +1391,119 @@ def listar_agendamentos():
     rows = query(sql, params)
     return ok(rows)
 
+@app.route("/v1/agendamentos/kpis", methods=["GET"])
+@require_auth
+def agendamentos_kpis():
+    """
+    [API] GET /agendamentos/kpis
+
+    Retorna KPIs de agendamentos para o período selecionado,
+    comparando com o período anterior equivalente (mesma lógica
+    de periodo_para_datas — comparação justa, sem período parcial
+    vs. período cheio).
+
+    Query params:
+      radiologiaId : 'all' | id específico
+      periodo      : 'dia' | 'mes_atual' | 'ultimos_30' | ... | 'custom'
+      dataInicio   : ISO date (só quando periodo='custom')
+      dataFim      : ISO date (só quando periodo='custom')
+
+    Resposta:
+    {
+      "totalAgendamentos":      int,    -- período atual (todos os status exceto cancelado)
+      "totalAgendadosAtual":    int,    -- status = 'agendado'
+      "totalConfirmados":       int,    -- status = 'confirmado'
+      "totalRealizados":        int,    -- status = 'realizado'
+      "totalCancelados":        int,    -- status = 'cancelado'
+      "variacaoTotal":          float,  -- % vs. período anterior (exceto cancelado)
+      "variacaoAgendados":      float,
+      "variacaoConfirmados":    float,
+      "variacaoRealizados":     float,
+      "taxaConversao":          float,  -- realizados / (total - cancelados) * 100
+      "taxaConversaoAnterior":  float,
+      "variacaoTaxaConversao":  float,
+      "faturamentoRealizado":   float,  -- soma dos pagamentos de status='realizado'
+      "variacaoFaturamento":    float,
+      "mediaAgendamentosDia":   float,  -- total / dias no período
+    }
+    """
+    radiologia_id = request.args.get("radiologiaId", "all")
+    periodo       = request.args.get("periodo", "mes_atual")
+    data_inicio   = request.args.get("dataInicio")
+    data_fim      = request.args.get("dataFim")
+
+    di, df, pi, pf = periodo_para_datas(periodo, data_inicio, data_fim)
+
+    rad_sql, rad_params = _filtro_radiologia_sql(radiologia_id, alias="a")
+
+    def _contar(d_ini, d_fim):
+        """Conta agendamentos por status no intervalo dado."""
+        r = query(
+            f"SELECT "
+            f"  COUNT(*) AS total, "
+            f"  SUM(a.status = 'agendado')   AS agendados, "
+            f"  SUM(a.status = 'confirmado') AS confirmados, "
+            f"  SUM(a.status = 'realizado')  AS realizados, "
+            f"  SUM(a.status = 'cancelado')  AS cancelados, "
+            f"  COALESCE(SUM("
+            f"    CASE WHEN a.status = 'realizado' "
+            f"    THEN COALESCE(a.pagamento_valor_1, 0) + COALESCE(a.pagamento_valor_2, 0) "
+            f"    ELSE 0 END"
+            f"  ), 0) AS faturamento "
+            f"FROM agendamentos a "
+            f"WHERE a.data_agendamento BETWEEN %s AND %s {rad_sql}",
+            [d_ini, d_fim] + rad_params,
+            fetch="one"
+        )
+        return r or {}
+
+    atual    = _contar(di, df)
+    anterior = _contar(pi, pf)
+
+    # Totais excluindo cancelados (base justa para variação)
+    total_atual    = int(atual.get("total", 0))
+    total_anterior = int(anterior.get("total", 0))
+
+    agendados_atual    = int(atual.get("agendados", 0) or 0)
+    agendados_anterior = int(anterior.get("agendados", 0) or 0)
+
+    confirmados_atual    = int(atual.get("confirmados", 0) or 0)
+    confirmados_anterior = int(anterior.get("confirmados", 0) or 0)
+
+    realizados_atual    = int(atual.get("realizados", 0) or 0)
+    realizados_anterior = int(anterior.get("realizados", 0) or 0)
+
+    cancelados_atual = int(atual.get("cancelados", 0) or 0)
+
+    fat_atual    = to_decimal(atual.get("faturamento", 0))
+    fat_anterior = to_decimal(anterior.get("faturamento", 0))
+
+    # Taxa de conversão: realizados / ativos (exclui cancelados)
+    ativos_atual    = total_atual - cancelados_atual
+    ativos_anterior = int(anterior.get("total", 0)) - int(anterior.get("cancelados", 0) or 0)
+
+    taxa_atual    = round((realizados_atual / ativos_atual * 100), 2) if ativos_atual else 0.0
+    taxa_anterior = round((realizados_anterior / ativos_anterior * 100), 2) if ativos_anterior else 0.0
+
+    dias = max(1, (df - di).days + 1)
+
+    return ok({
+        "totalAgendamentos":     total_atual,
+        "totalAgendadosAtual":   agendados_atual,
+        "totalConfirmados":      confirmados_atual,
+        "totalRealizados":       realizados_atual,
+        "totalCancelados":       cancelados_atual,
+        "variacaoTotal":         variacao_percentual(total_atual, total_anterior),
+        "variacaoAgendados":     variacao_percentual(agendados_atual, agendados_anterior),
+        "variacaoConfirmados":   variacao_percentual(confirmados_atual, confirmados_anterior),
+        "variacaoRealizados":    variacao_percentual(realizados_atual, realizados_anterior),
+        "taxaConversao":         taxa_atual,
+        "taxaConversaoAnterior": taxa_anterior,
+        "variacaoTaxaConversao": variacao_percentual(taxa_atual, taxa_anterior),
+        "faturamentoRealizado":  float(fat_atual),
+        "variacaoFaturamento":   variacao_percentual(fat_atual, fat_anterior),
+        "mediaAgendamentosDia":  round(total_atual / dias, 2),
+    })
 
 @app.route("/v1/agendamentos", methods=["POST"])
 @require_auth

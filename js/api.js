@@ -977,7 +977,7 @@ const Api = (() => {
         return Array.isArray(data) ? data : (data?.itens || []);
     }
 
-    // [API] GET /agendamentos
+        // [API] GET /agendamentos
     async function getAgendamentos(filtros = {}) {
         const qs = buildQuery({
             radiologiaId: filtros.radiologiaId || 'all',
@@ -986,6 +986,29 @@ const Api = (() => {
             status: filtros.status,
         });
         const data = await request(`/agendamentos${qs}`);
+        return { data };
+    }
+
+    /**
+     * Retorna os KPIs de agendamentos do período selecionado,
+     * comparando com o período anterior equivalente.
+     *
+     * [API] GET /agendamentos/kpis
+     *
+     * @param {object} filtros
+     * @param {string} filtros.radiologiaId
+     * @param {string} filtros.periodo
+     * @param {string} [filtros.dataInicio]
+     * @param {string} [filtros.dataFim]
+     */
+    async function getAgendamentosKPIs(filtros = {}) {
+        const qs = buildQuery({
+            radiologiaId: filtros.radiologiaId || 'all',
+            periodo: filtros.periodo || 'mes_atual',
+            dataInicio: filtros.dataInicio,
+            dataFim: filtros.dataFim,
+        });
+        const data = await request(`/agendamentos/kpis${qs}`);
         return { data };
     }
 
@@ -2444,6 +2467,7 @@ const Api = (() => {
         searchPacientes,
         postPacienteNota,
         getAgendamentos,
+        getAgendamentosKPIs,
         postAgendamento,
         updateAgendamento,
 

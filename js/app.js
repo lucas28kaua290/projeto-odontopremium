@@ -141,7 +141,7 @@ const Kpis = (() => {
     const isPositive = value >= 0;
     const arrow = isPositive ? '▲' : '▼';
     const sign = isPositive ? '+' : '';
-    return { text: `${arrow} ${sign}${value.toFixed(1)}%`, isPositive };
+    return { text: `${arrow} ${sign}${value.toFixed(2)}%`, isPositive };
   }
 
   function renderChangeEl(el, changeValue) {
@@ -826,7 +826,7 @@ const ExamAnalysis = (() => {
       kpiTotal.querySelector('[data-field="value"]').textContent = formatNumber(data.totalExames);
       const changeEl = kpiTotal.querySelector('[data-field="change"]');
       const isPos = data.variacaoExames >= 0;
-      changeEl.textContent = `${isPos ? '▲' : '▼'} ${isPos ? '+' : ''}${data.variacaoExames.toFixed(1)}%`;
+      changeEl.textContent = `${isPos ? '▲' : '▼'} ${isPos ? '+' : ''}${data.variacaoExames.toFixed(2)}%`;
       changeEl.className = `kpi-card__change ${isPos ? 'is-positive' : 'is-negative'}`;
     }
 

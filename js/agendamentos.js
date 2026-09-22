@@ -349,75 +349,103 @@ const Kpis = (() => {
 
   function formatChange(v) {
     const isPositive = v >= 0;
-    return { text: `${isPositive ? '▲' : '▼'} ${isPositive ? '+' : ''}${v.toFixed(1)}%`, isPositive };
+    return { text: `${isPositive ? '▲' : '▼'} ${isPositive ? '+' : ''}${v.toFixed(2)}%`, isPositive };
   }
 
   function renderChangeEl(el, v) {
+    if (!el) return;
     const { text, isPositive } = formatChange(v);
     el.textContent = text;
     el.classList.toggle('is-positive', isPositive);
     el.classList.toggle('is-negative', !isPositive);
   }
 
-  function render(state) {
-    const agendamentos = AgendaData.getFiltered(state);
+  function setLoading() {
+    ['kpiTotalAgendamentos', 'kpiHoje', 'kpiExamesAgendados'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const val = el.querySelector('[data-field="value"]');
+      if (val) val.textContent = '...';
+    });
+  }
+
+  async function render(state) {
+    setLoading();
+
+    // ── KPI de hoje: calculado localmente (não depende do período global) ──
     const hojeISO = AppCache.toISODate(new Date());
     const todosDaRadiologia = DataStore.getAgendamentos({ radiologiaId: state.radiologiaSelecionada });
-
-    const total = agendamentos.length;
-    const kpiTotal = document.getElementById('kpiTotalAgendamentos');
-    kpiTotal.querySelector('[data-field="value"]').textContent = formatNumber(total);
-    renderChangeEl(kpiTotal.querySelector('[data-field="change"]'), total > 0 ? 6.4 : 0);
-
-    // Taxa de ocupação: agendamentos ativos / capacidade do período
-    const { start: ocStart, end: ocEnd } = DateUtils.getPeriodRange(state);
-    const diasNoPeriodo = Math.max(1, Math.round((ocEnd - ocStart) / 86400000) + 1);
-    const SLOTS_POR_DIA = 23;
-
-    const todasRads = DataStore.getRadiologias().filter(r => r.id !== 'all');
-    const radsParaOcupacao = state.radiologiaSelecionada === 'all'
-      ? todasRads
-      : todasRads.filter(r => r.id === state.radiologiaSelecionada);
-
-    // Pré-filtra todos do período uma vez, para não repetir o filtro de data por radiologia
-    const todosNoPeriodo = DataStore.getAgendamentos({ radiologiaId: 'all' })
-      .filter(a => DateUtils.isWithinRange(a.data, ocStart, ocEnd));
-
-    const mediaOcupacao = radsParaOcupacao.reduce((acc, r) => {
-      const ags = state.radiologiaSelecionada === 'all'
-        ? todosNoPeriodo.filter(a =>
-          a.radiologiaId === r.id ||
-          a.radioId === r.id ||
-          a.radiologia === r.id ||
-          a.radiologiaNome === r.nome
-        )
-        : AgendaData.getFiltered(state).filter(a =>
-          DateUtils.isWithinRange(a.data, ocStart, ocEnd)
-        );
-      const ativos = ags.filter(a => a.status !== 'cancelado' && a.status !== 'faltou').length;
-      const capacidade = diasNoPeriodo * SLOTS_POR_DIA;
-      const pct = capacidade ? Math.min(100, Math.round((ativos / capacidade) * 100)) : 0;
-      return acc + pct;
-    }, 0) / (radsParaOcupacao.length || 1);
-
     const doDia = todosDaRadiologia.filter(a => a.data === hojeISO);
     const confirmadosHoje = doDia.filter(a => a.status === 'confirmado' || a.status === 'realizado').length;
     const pendentesHoje = doDia.length - confirmadosHoje;
     const kpiHoje = document.getElementById('kpiHoje');
-    kpiHoje.querySelector('[data-field="value"]').textContent = formatNumber(doDia.length);
-    kpiHoje.querySelector('[data-field="context"]').textContent =
-      `${confirmadosHoje} confirmados · ${pendentesHoje} pendentes`;
+    if (kpiHoje) {
+      kpiHoje.querySelector('[data-field="value"]').textContent = formatNumber(doDia.length);
+      kpiHoje.querySelector('[data-field="context"]').textContent =
+        `${confirmadosHoje} confirmados · ${pendentesHoje} pendentes`;
+    }
 
+    // ── KPIs com variação: consumem a API real ──
+    try {
+      // Monta o filtro de período compatível com o seletor de agendamentos.
+      // Os períodos de agendamentos ('hoje', 'este_mes', etc.) são mapeados
+      // para os equivalentes do backend ('dia', 'mes_atual', etc.).
+      const periodoMap = {
+        hoje:        'dia',
+        amanha:      'dia',      // amanhã não tem "anterior" — usa dia como proxy
+        esta_semana: 'semana',
+        este_mes:    'mes_atual',
+        proximos_30: 'ultimos_30',
+        todos:       'ano',
+        custom:      'custom',
+      };
+      const periodoBackend = periodoMap[state.periodo] || 'mes_atual';
 
-    const kpiExames = document.getElementById('kpiExamesAgendados');
-    kpiExames.querySelector('[data-field="value"]').textContent = formatNumber(total);
-    const porTipo = {};
-    agendamentos.forEach(a => { porTipo[a.tipoExame] = (porTipo[a.tipoExame] || 0) + 1; });
-    const top3 = Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 3);
-    const topList = document.getElementById('kpiExamesTopList');
-    topList.innerHTML = top3.length
-      ? top3.map(([tipo, qtd]) => `<li><span>${tipo}</span><span>${qtd}</span></li>`).join('')
-      : '<li><span>Nenhum exame no período</span></li>';
+      const filtros = {
+        radiologiaId: IORDPermissions.getRadiologiaFiltro(state.radiologiaSelecionada),
+        periodo:      periodoBackend,
+        dataInicio:   state.customDateStart || undefined,
+        dataFim:      state.customDateEnd   || undefined,
+      };
+
+      const res  = await Api.getAgendamentosKPIs(filtros);
+      const data = res.data;
+      if (!data) return;
+
+      // ── Card: Total de Agendamentos ──
+      const kpiTotal = document.getElementById('kpiTotalAgendamentos');
+      if (kpiTotal) {
+        kpiTotal.querySelector('[data-field="value"]').textContent = formatNumber(data.totalAgendamentos);
+        renderChangeEl(kpiTotal.querySelector('[data-field="change"]'), data.variacaoTotal);
+      }
+
+      // ── Card: Exames Agendados (top 3 por tipo — ainda local, dados já carregados) ──
+      const agendamentos = AgendaData.getFiltered(state);
+      const kpiExames = document.getElementById('kpiExamesAgendados');
+      if (kpiExames) {
+        kpiExames.querySelector('[data-field="value"]').textContent = formatNumber(data.totalAgendamentos);
+        const porTipo = {};
+        agendamentos.forEach(a => { porTipo[a.tipoExame] = (porTipo[a.tipoExame] || 0) + 1; });
+        const top3 = Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 3);
+        const topList = document.getElementById('kpiExamesTopList');
+        if (topList) {
+          topList.innerHTML = top3.length
+            ? top3.map(([tipo, qtd]) => `<li><span>${tipo}</span><span>${qtd}</span></li>`).join('')
+            : '<li><span>Nenhum exame no período</span></li>';
+        }
+      }
+
+    } catch (e) {
+      console.error('[Kpis] Erro ao carregar KPIs de agendamentos:', e);
+      ['kpiTotalAgendamentos', 'kpiExamesAgendados'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const val = el.querySelector('[data-field="value"]');
+        if (val) val.textContent = '--';
+        const chg = el.querySelector('[data-field="change"]');
+        if (chg) chg.textContent = '--';
+      });
+    }
   }
 
   function init() {
