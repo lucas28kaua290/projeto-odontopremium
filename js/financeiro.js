@@ -132,7 +132,7 @@
     changeBadge(pct) {
       const cls = pct > 0 ? 'change-badge--positive' : pct < 0 ? 'change-badge--negative' : 'change-badge--neutral';
       const arrow = pct > 0 ? '↑' : pct < 0 ? '↓' : '—';
-      return `<span class="change-badge ${cls}">${arrow} ${Math.abs(pct).toFixed(1)}%</span>`;
+      return `<span class="change-badge ${cls}">${arrow} ${Math.abs(pct).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%</span>`;
     },
 
 

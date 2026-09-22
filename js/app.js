@@ -141,7 +141,7 @@ const Kpis = (() => {
     const isPositive = value >= 0;
     const arrow = isPositive ? '▲' : '▼';
     const sign = isPositive ? '+' : '';
-    return { text: `${arrow} ${sign}${value.toFixed(2)}%`, isPositive };
+    return { text: `${arrow} ${sign}${value.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%`, isPositive };
   }
 
   function renderChangeEl(el, changeValue) {

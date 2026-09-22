@@ -349,7 +349,7 @@ const Kpis = (() => {
 
   function formatChange(v) {
     const isPositive = v >= 0;
-    return { text: `${isPositive ? '▲' : '▼'} ${isPositive ? '+' : ''}${v.toFixed(2)}%`, isPositive };
+    return { text: `${isPositive ? '▲' : '▼'} ${isPositive ? '+' : ''}${v.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%`, isPositive };
   }
 
   function renderChangeEl(el, v) {
