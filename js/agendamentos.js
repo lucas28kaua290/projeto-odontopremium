@@ -66,10 +66,26 @@ const DataStore = (() => {
   let _radiologias = [];
   let _agendamentos = [];
   let _tiposExame = [];
+  let _feriados = [];        // feriados do(s) ano(s) já carregado(s)
+  let _feriadosAnosCarregados = new Set();
 
   // ── getters ──────────────────────────────────────────────
   function getRadiologias() { return _radiologias; }
   function getTiposExame() { return _tiposExame; }
+  function getFeriados() { return _feriados; }
+
+  /**
+   * Retorna o feriado (objeto) que bloqueia a data/radiologia informada,
+   * ou null se o dia estiver livre. Considera feriados globais
+   * (radiologiaId null) e os específicos daquela unidade.
+   */
+  function getFeriadoDoDia(isoDate, radiologiaId) {
+    if (!isoDate) return null;
+    return _feriados.find(f =>
+      f.data === isoDate &&
+      (!f.radiologiaId || f.radiologiaId === radiologiaId)
+    ) || null;
+  }
 
   function nomeRadiologiaPorId(id) {
     return (_radiologias.find(r => r.id === id) || {}).nome || id;
@@ -119,6 +135,35 @@ const DataStore = (() => {
   }
 
   /**
+   * Carrega os feriados de um ano específico (idempotente no backend —
+   * pode ser chamado de novo sem duplicar). Acumula em memória os anos
+   * já buscados, pois o calendário pode navegar entre meses de anos
+   * diferentes (ex: Dezembro/2026 → Janeiro/2027).
+   */
+  async function loadFeriadosDoAno(ano, radiologiaId = 'all') {
+    const res = await Api.getFeriados({ ano, radiologiaId });
+    const novos = res.data || [];
+    // Substitui as entradas do mesmo ano (evita duplicar ao recarregar)
+    _feriados = _feriados.filter(f => Number(f.data.slice(0, 4)) !== Number(ano));
+    _feriados = _feriados.concat(novos);
+    _feriadosAnosCarregados.add(Number(ano));
+  }
+
+  /**
+   * Garante que os feriados do(s) ano(s) cobertos pelo calendário
+   * atualmente visível estejam carregados. Chamado pelo CalendarView
+   * sempre que o mês/ano focado muda.
+   */
+  async function ensureFeriadosParaAno(ano, radiologiaId = 'all') {
+    if (_feriadosAnosCarregados.has(Number(ano))) return;
+    try {
+      await loadFeriadosDoAno(ano, radiologiaId);
+    } catch (e) {
+      console.warn('[DataStore] Falha ao carregar feriados do ano', ano, e);
+    }
+  }
+
+  /**
    * Recarrega agendamentos do servidor e dispara re-render de toda a UI.
    * Chamar isso após qualquer mutação (update de status, criar, editar).
    */
@@ -130,6 +175,7 @@ const DataStore = (() => {
   return {
     getRadiologias, getTiposExame, nomeRadiologiaPorId, getAgendamentos,
     loadRadiologias, loadTiposExame, loadAgendamentos,
+    getFeriados, getFeriadoDoDia, ensureFeriadosParaAno,
     refresh,
   };
 })();
@@ -1393,6 +1439,7 @@ const CalendarView = (() => {
     const isToday = iso === AppCache.toISODate(new Date());
     const ativos = ags.filter(a => a.status !== 'cancelado' && a.status !== 'faltou');
     const ocupPct = Math.min(100, Math.round((ativos.length / 12) * 100));
+    const feriado = DataStore.getFeriadoDoDia(iso, state.radiologiaSelecionada);
 
     const cell = document.createElement('div');
     cell.className = [
@@ -1400,7 +1447,10 @@ const CalendarView = (() => {
       isOutsideMonth ? 'is-outside' : '',
       isToday ? 'is-today' : '',
       ags.length ? 'has-appointments' : '',
+      feriado ? 'is-holiday' : '',
     ].filter(Boolean).join(' ');
+
+    if (feriado) cell.title = `Feriado: ${feriado.nome}`;
 
     const sorted = [...ags].sort((a, b) => a.horarioInicio.localeCompare(b.horarioInicio));
     const topApts = sorted.slice(0, 2);
@@ -1410,6 +1460,13 @@ const CalendarView = (() => {
         <span class="calendar-day__number">${date.getDate()}</span>
         ${ags.length ? `<span class="calendar-day__count">${ags.length}</span>` : ''}
       </div>
+      ${feriado ? `
+        <span class="calendar-day__holiday-chip" title="${feriado.nome}">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 8v4l3 3M12 2a10 10 0 100 20 10 10 0 000-20z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          ${feriado.nome}
+        </span>` : ''}
       ${ags.length ? `
         <div class="calendar-day__occupancy-track">
           <div class="calendar-day__occupancy-fill" style="width:${ocupPct}%"></div>
@@ -1438,13 +1495,24 @@ const CalendarView = (() => {
     return cell;
   }
 
-  function renderMonth(state) {
+  /* Garante que os feriados de todo ano tocado por um intervalo de datas
+     estejam carregados (cobre a virada de ano na grade de 42 dias / semana) */
+  async function _ensureFeriadosDoIntervalo(dataInicio, dataFim, radiologiaId) {
+    const anos = new Set([dataInicio.getFullYear(), dataFim.getFullYear()]);
+    await Promise.all([...anos].map(a => DataStore.ensureFeriadosParaAno(a, radiologiaId)));
+  }
+
+  async function renderMonth(state) {
     const focusDate = state.calDate;
     const year = focusDate.getFullYear();
     const month = focusDate.getMonth();
     labelEl.textContent = `${MESES[month]} ${year}`;
     const firstOfMonth = new Date(year, month, 1);
     const startGrid = DateUtils.addDays(firstOfMonth, -firstOfMonth.getDay());
+    const endGrid = DateUtils.addDays(startGrid, 41);
+
+    await _ensureFeriadosDoIntervalo(startGrid, endGrid, state.radiologiaSelecionada);
+
     gridEl.innerHTML = '';
     for (let i = 0; i < 42; i++) {
       const date = DateUtils.addDays(startGrid, i);
@@ -1452,11 +1520,14 @@ const CalendarView = (() => {
     }
   }
 
-  function renderWeek(state) {
+  async function renderWeek(state) {
     const startWeek = DateUtils.startOfWeek(state.calDate);
     const endWeek = DateUtils.addDays(startWeek, 6);
     const fmt = (d) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
     labelEl.textContent = `${fmt(startWeek)} — ${fmt(endWeek)}`;
+
+    await _ensureFeriadosDoIntervalo(startWeek, endWeek, state.radiologiaSelecionada);
+
     gridEl.innerHTML = '';
     for (let i = 0; i < 7; i++) {
       gridEl.appendChild(buildDayCell(DateUtils.addDays(startWeek, i), state, false));
@@ -1473,9 +1544,9 @@ const CalendarView = (() => {
    * forma inconsistente. Removendo o guard, render() sempre produz o DOM
    * correto; a visibilidade é controlada só pelo CSS.
    */
-  function render(state) {
-    if (state.calGranularity === 'semanal') renderWeek(state);
-    else renderMonth(state);
+  async function render(state) {
+    if (state.calGranularity === 'semanal') await renderWeek(state);
+    else await renderMonth(state);
   }
 
   function navigate(direction) {
@@ -3059,6 +3130,7 @@ const NewAppointmentModal = (() => {
     const data = document.getElementById('newDate').value;
     const selTime = document.getElementById('newTimeStart');
     const hint = document.getElementById('newTimeHint');
+    const dateInput = document.getElementById('newDate');
 
     /* Só ativa quando os 3 campos estão preenchidos */
     if (!radId || !tipoExameLabel || !data) {
@@ -3066,8 +3138,21 @@ const NewAppointmentModal = (() => {
       selTime.disabled = true;
       hint.textContent = '— preencha exame, radiologia e data';
       document.getElementById('newTimeEnd').value = '';
+      dateInput.classList.remove('is-invalid');
       return;
     }
+
+    /* Bloqueio de feriado: impede escolher horário em dia de feriado */
+    const feriado = DataStore.getFeriadoDoDia(data, radId);
+    if (feriado) {
+      selTime.innerHTML = '<option value="">Dia indisponível — feriado</option>';
+      selTime.disabled = true;
+      hint.textContent = `Feriado: ${feriado.nome} — selecione outra data`;
+      dateInput.classList.add('is-invalid');
+      document.getElementById('newTimeEnd').value = '';
+      return;
+    }
+    dateInput.classList.remove('is-invalid');
 
     /* Debounce de 600ms para simular latência */
     clearTimeout(horarioDebounce);
@@ -3335,6 +3420,19 @@ const NewAppointmentModal = (() => {
       const el = document.getElementById(id);
       if (!el.value.trim()) { el.classList.add('is-invalid'); valid = false; }
     });
+
+    /* Bloqueio de feriado — segunda barreira (a primeira é no tryUpdateHorarios,
+       que já desabilita o select de horário; esta impede o salvamento mesmo
+       que o estado do form tenha ficado desatualizado) */
+    const dataEl = document.getElementById('newDate');
+    const radId = document.getElementById('newRadiologia').value;
+    const feriado = valid ? DataStore.getFeriadoDoDia(dataEl.value, radId) : null;
+    if (feriado) {
+      dataEl.classList.add('is-invalid');
+      showToast(`Não é possível agendar em ${dataEl.value}: é feriado (${feriado.nome}).`, 'error');
+      valid = false;
+    }
+
     return valid;
   }
 
@@ -3612,7 +3710,14 @@ const NewAppointmentModal = (() => {
       document.dispatchEvent(new CustomEvent('appointment:statusChanged', { detail: { agendamento: appt } }));
     } catch (err) {
       console.error('[NewAppointmentModal] Erro ao salvar:', err);
-      showToast('Erro ao salvar agendamento. Tente novamente.', 'error');
+      if (err.status === 409 && /feriado/i.test(err.body?.message || '')) {
+        // Backend recusou por feriado (cache local de feriados desatualizado) —
+        // mostra a mensagem exata do servidor, que já inclui o nome do feriado.
+        showToast(err.body.message, 'error');
+        document.getElementById('newDate').classList.add('is-invalid');
+      } else {
+        showToast('Erro ao salvar agendamento. Tente novamente.', 'error');
+      }
     } finally {
       saveBtn.disabled = false;
     }
@@ -3676,6 +3781,9 @@ const NewAppointmentModal = (() => {
     saveBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> Salvar Agendamento`;
     overlay.hidden = false;
     document.body.style.overflow = 'hidden';
+    // Garante feriados do ano corrente em memória antes do form liberar o salvamento
+    DataStore.ensureFeriadosParaAno(new Date().getFullYear(), AppState.getState().radiologiaSelecionada)
+      .then(tryUpdateHorarios);
     // Não-admin: radiologia já está pré-selecionada — dispara cascata imediatamente
     if (!IORDPermissions.isAdmin()) onRadiologiaChange();
     document.getElementById('newPaciente').focus();
@@ -3690,6 +3798,9 @@ const NewAppointmentModal = (() => {
     saveBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> Salvar Alterações`;
     overlay.hidden = false;
     document.body.style.overflow = 'hidden';
+    // Garante feriados do ano do agendamento em edição em memória
+    const anoAg = ag.data ? Number(ag.data.slice(0, 4)) : new Date().getFullYear();
+    DataStore.ensureFeriadosParaAno(anoAg, ag.radiologiaId).then(tryUpdateHorarios);
   }
 
   function close() {
@@ -3847,6 +3958,224 @@ const MobileNav = (() => {
     window.addEventListener('resize', () => {
       if (window.innerWidth > 1024) close();
     });
+  }
+
+  return { init };
+})();
+
+/* =================================================================
+   13b. HOLIDAYS MODAL — gestão de feriados (listar / cadastrar / editar / desativar)
+================================================================= */
+const HolidaysModal = (() => {
+  let overlay, closeBtn, yearSelect, radFilterSelect, listEl, emptyEl;
+  let formEl, btnNovo, btnCancelar, btnSalvar;
+  let fIdEl, fDataEl, fTipoEl, fRadEl, fNomeEl;
+  let editingHolidayId = null;
+
+  function populateYearSelect() {
+    const anoAtual = new Date().getFullYear();
+    yearSelect.innerHTML = '';
+    for (let a = anoAtual - 1; a <= anoAtual + 2; a++) {
+      const opt = document.createElement('option');
+      opt.value = a;
+      opt.textContent = a;
+      if (a === anoAtual) opt.selected = true;
+      yearSelect.appendChild(opt);
+    }
+  }
+
+  function populateRadiologiaSelects() {
+    const radiologias = DataStore.getRadiologias().filter(r => r.id !== 'all');
+    [radFilterSelect, fRadEl].forEach((sel, idx) => {
+      if (!sel) return;
+      const placeholderValue = idx === 0 ? 'all' : '';
+      const placeholderLabel = 'Todas as unidades';
+      sel.innerHTML = `<option value="${placeholderValue}">${placeholderLabel}</option>`;
+      radiologias.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = r.id;
+        opt.textContent = r.nome;
+        sel.appendChild(opt);
+      });
+    });
+  }
+
+  function tipoLabel(tipo) {
+    return { nacional: 'Nacional', estadual: 'Estadual', municipal: 'Municipal' }[tipo] || tipo;
+  }
+
+  function buildRow(feriado) {
+    const row = document.createElement('div');
+    row.className = 'holiday-row' + (feriado.ativo ? '' : ' is-inactive');
+    const dataFmt = feriado.data.split('-').reverse().join('/');
+    row.innerHTML = `
+      <span class="holiday-row__date">${dataFmt}</span>
+      <div class="holiday-row__info">
+        <div class="holiday-row__name">${feriado.nome}</div>
+        <div class="holiday-row__meta">
+          <span class="holiday-row__tipo-badge" data-tipo="${feriado.tipo}">${tipoLabel(feriado.tipo)}</span>
+          <span>${feriado.radiologiaNome || 'Todas as unidades'}</span>
+          ${!feriado.ativo ? '<span>&middot; inativo</span>' : ''}
+        </div>
+      </div>
+      <div class="holiday-row__actions">
+        <button type="button" class="holiday-row__action-btn" data-action="edit" title="Editar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button type="button" class="holiday-row__action-btn holiday-row__action-btn--danger" data-action="toggle" title="${feriado.ativo ? 'Desativar' : 'Reativar'}">
+          ${feriado.ativo ? `
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          ` : `
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          `}
+        </button>
+      </div>
+    `;
+
+    row.querySelector('[data-action="edit"]').addEventListener('click', () => openForm(feriado));
+    row.querySelector('[data-action="toggle"]').addEventListener('click', () => toggleAtivo(feriado));
+
+    return row;
+  }
+
+  async function toggleAtivo(feriado) {
+    try {
+      await Api.updateFeriado(feriado.id, { ativo: !feriado.ativo });
+      showToast(feriado.ativo ? 'Feriado desativado.' : 'Feriado reativado.');
+      await reloadList();
+    } catch (e) {
+      console.error('[HolidaysModal] Erro ao atualizar feriado:', e);
+      showToast('Erro ao atualizar feriado.', 'error');
+    }
+  }
+
+  async function reloadList() {
+    const ano = yearSelect.value;
+    const radiologiaId = radFilterSelect.value;
+    listEl.querySelectorAll('.holiday-row').forEach(r => r.remove());
+    emptyEl.hidden = true;
+
+    try {
+      const res = await Api.getFeriados({ ano, radiologiaId, apenasAtivos: 'false' });
+      const feriados = res.data || [];
+
+      // Recarrega também o cache usado pelo calendário/validação de agendamento
+      await DataStore.ensureFeriadosParaAno(Number(ano), radiologiaId);
+
+      if (!feriados.length) {
+        emptyEl.hidden = false;
+        return;
+      }
+      feriados
+        .sort((a, b) => a.data.localeCompare(b.data))
+        .forEach(f => listEl.insertBefore(buildRow(f), emptyEl));
+    } catch (e) {
+      console.error('[HolidaysModal] Erro ao carregar feriados:', e);
+      showToast('Erro ao carregar feriados.', 'error');
+    }
+  }
+
+  function openForm(feriado = null) {
+    editingHolidayId = feriado ? feriado.id : null;
+    fIdEl.value = feriado ? feriado.id : '';
+    fDataEl.value = feriado ? feriado.data : '';
+    fTipoEl.value = feriado ? feriado.tipo : 'municipal';
+    fRadEl.value = feriado ? (feriado.radiologiaId || '') : '';
+    fNomeEl.value = feriado ? feriado.nome : '';
+    formEl.hidden = false;
+    fNomeEl.focus();
+  }
+
+  function closeForm() {
+    formEl.hidden = true;
+    editingHolidayId = null;
+  }
+
+  async function salvarFeriado() {
+    const payload = {
+      data: fDataEl.value,
+      tipo: fTipoEl.value,
+      nome: fNomeEl.value.trim(),
+      radiologiaId: fRadEl.value || null,
+    };
+    if (!payload.data || !payload.nome) {
+      showToast('Preencha data e nome do feriado.', 'error');
+      return;
+    }
+    btnSalvar.disabled = true;
+    try {
+      if (editingHolidayId) {
+        await Api.updateFeriado(editingHolidayId, payload);
+        showToast('Feriado atualizado com sucesso!');
+      } else {
+        await Api.postFeriado(payload);
+        showToast('Feriado cadastrado com sucesso!');
+      }
+      closeForm();
+      await reloadList();
+      // Força o calendário a re-renderizar com o feriado novo/alterado
+      document.dispatchEvent(new CustomEvent('appointment:statusChanged'));
+    } catch (e) {
+      console.error('[HolidaysModal] Erro ao salvar feriado:', e);
+      if (e.status === 409) {
+        showToast(e.body?.message || 'Já existe um feriado cadastrado nesta data.', 'error');
+      } else {
+        showToast('Erro ao salvar feriado.', 'error');
+      }
+    } finally {
+      btnSalvar.disabled = false;
+    }
+  }
+
+  async function open() {
+    populateYearSelect();
+    populateRadiologiaSelects();
+    closeForm();
+    overlay.hidden = false;
+    document.body.style.overflow = 'hidden';
+    await reloadList();
+  }
+
+  function close() {
+    overlay.hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  function bindEvents() {
+    document.getElementById('btnGerenciarFeriados')?.addEventListener('click', open);
+    closeBtn.addEventListener('click', close);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) close(); });
+
+    yearSelect.addEventListener('change', reloadList);
+    radFilterSelect.addEventListener('change', reloadList);
+    btnNovo.addEventListener('click', () => openForm(null));
+    btnCancelar.addEventListener('click', closeForm);
+    btnSalvar.addEventListener('click', salvarFeriado);
+  }
+
+  function init() {
+    overlay = document.getElementById('holidaysModalOverlay');
+    if (!overlay) return;
+    closeBtn = document.getElementById('holidaysModalCloseBtn');
+    yearSelect = document.getElementById('holidayYearSelect');
+    radFilterSelect = document.getElementById('holidayRadiologiaFilter');
+    listEl = document.getElementById('holidaysList');
+    emptyEl = document.getElementById('holidaysListEmpty');
+    formEl = document.getElementById('holidayForm');
+    btnNovo = document.getElementById('btnNovoFeriado');
+    btnCancelar = document.getElementById('btnCancelarFeriado');
+    btnSalvar = document.getElementById('btnSalvarFeriado');
+    fIdEl = document.getElementById('holidayId');
+    fDataEl = document.getElementById('holidayData');
+    fTipoEl = document.getElementById('holidayTipo');
+    fRadEl = document.getElementById('holidayRadiologia');
+    fNomeEl = document.getElementById('holidayNome');
+
+    bindEvents();
   }
 
   return { init };
@@ -4158,6 +4487,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 2. Carrega agendamentos do período inicial (hoje por padrão)
     await DataStore.loadAgendamentos(AppState.getState());
 
+    // 3. Carrega feriados do ano corrente (o CalendarView carrega anos
+    //    adicionais sob demanda ao navegar entre meses)
+    await DataStore.ensureFeriadosParaAno(
+      new Date().getFullYear(),
+      AppState.getState().radiologiaSelecionada
+    );
+
   } catch (err) {
     console.error('[Init] Erro ao carregar dados iniciais:', err);
     showToast('Erro ao carregar dados. Recarregue a página.', 'error');
@@ -4172,6 +4508,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   AppointmentModal.init();
   DayListModal.init();
   NewAppointmentModal.init();
+  HolidaysModal.init();
   PendingList.init();
   CalendarView.init();
   KanbanHoverCard.init();

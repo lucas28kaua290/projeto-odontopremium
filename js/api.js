@@ -1028,6 +1028,46 @@ const Api = (() => {
         });
     }
 
+    /**
+     * Retorna os feriados do ano informado (nacionais + estadual RN
+     * sincronizados automaticamente pelo backend, mais os municipais
+     * já cadastrados), filtrados pela radiologia quando informada.
+     *
+     * [API] GET /feriados?ano=2026&radiologiaId=rad_centro
+     */
+    async function getFeriados(filtros = {}) {
+        const qs = buildQuery({
+            ano: filtros.ano,
+            radiologiaId: filtros.radiologiaId || 'all',
+            apenasAtivos: filtros.apenasAtivos,
+        });
+        const data = await request(`/feriados${qs}`);
+        return { data };
+    }
+
+    // [API] POST /feriados — { data, nome, tipo, radiologiaId (nullable) }
+    async function postFeriado(dados) {
+        return request('/feriados', {
+            method: 'POST',
+            body: JSON.stringify(dados),
+        });
+    }
+
+    // [API] PATCH /feriados/:id — edita ou desativa ({ ativo: false })
+    async function updateFeriado(id, dados) {
+        return request(`/feriados/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(dados),
+        });
+    }
+
+    // [API] DELETE /feriados/:id
+    async function deleteFeriado(id) {
+        return request(`/feriados/${id}`, {
+            method: 'DELETE',
+        });
+    }
+
     // [API] DELETE /agendamentos/:id
     async function deleteAgendamento(id) {
         return request(`/agendamentos/${id}`, {
@@ -2554,6 +2594,12 @@ const Api = (() => {
         getDadosConfirmacao,
         validarCpfConfirmacao,   // @deprecated
         confirmarAgendamento,
+
+        // 19. Feriados
+        getFeriados,
+        postFeriado,
+        updateFeriado,
+        deleteFeriado,
     };
 
 })();

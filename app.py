@@ -58,6 +58,7 @@ from email.mime.multipart import MIMEMultipart
 import unicodedata
 import bcrypt
 import jwt
+import requests
 import mysql.connector
 from flask import Flask, request, jsonify, g
 from flask_cors import CORS
@@ -1513,6 +1514,10 @@ def criar_agendamento():
     if missing:
         return err("Campos obrigatórios ausentes.", 400, missing)
 
+    feriado = _feriado_do_dia(data["data"], data["radiologiaId"])
+    if feriado:
+        return err(f"Não é possível criar agendamento: {data['data']} é feriado ({feriado['nome']}).", 409)
+
     new_id = insert(
         "INSERT INTO agendamentos (paciente_id, radiologia_id, clinica_id, medico_id, "
         "tipo_exame_id, data_agendamento, hora_agendamento, status, observacoes, "
@@ -1533,9 +1538,22 @@ def criar_agendamento():
 @require_auth
 def atualizar_agendamento(agendamento_id):
     data = request.get_json(silent=True) or {}
-    exists = query("SELECT id FROM agendamentos WHERE id = %s", (agendamento_id,), fetch="one")
+    exists = query(
+        "SELECT id, DATE_FORMAT(data_agendamento, '%Y-%m-%d') AS data, radiologia_id "
+        "FROM agendamentos WHERE id = %s",
+        (agendamento_id,), fetch="one"
+    )
     if not exists:
         return not_found("Agendamento não encontrado.")
+
+    # Só revalida feriado se a mudança afeta data ou radiologia; caso contrário
+    # (ex: só mudando status/observações) não bloqueia um agendamento já existente.
+    if "data" in data or "radiologiaId" in data:
+        data_efetiva = data.get("data", exists["data"])
+        radiologia_efetiva = data.get("radiologiaId", exists["radiologia_id"])
+        feriado = _feriado_do_dia(data_efetiva, radiologia_efetiva)
+        if feriado:
+            return err(f"Não é possível mover o agendamento: {data_efetiva} é feriado ({feriado['nome']}).", 409)
 
     campos = []
     params = []
@@ -4684,6 +4702,256 @@ def investimentos_excluir(investimento_id):
 
     query("DELETE FROM investimentos WHERE id = %s", (investimento_id,), fetch="none")
     return ok({"id": investimento_id}, "Investimento excluído com sucesso.")
+
+
+# -----------------------------------------------------------------------------
+# 19. FERIADOS
+# -----------------------------------------------------------------------------
+# Regras de negócio:
+#   - Nacionais: sincronizados automaticamente via BrasilAPI (radiologia_id=NULL)
+#   - Estadual RN: 03/10 (Santos Mártires de Cunhaú e Uruaçu), fixo, também NULL
+#   - Municipais: cadastro manual, vinculados a uma radiologia_id específica
+#   - radiologia_id = NULL  => feriado vale para TODAS as unidades
+#   - radiologia_id definido => vale apenas para aquela unidade
+#   - Mesmo os automáticos podem ser cadastrados/editados manualmente
+#     (ex: se a API falhar ou faltar algum feriado)
+# -----------------------------------------------------------------------------
+
+FERIADO_RN_ESTADUAL = {"mes": 10, "dia": 3, "nome": "Santos Mártires de Cunhaú e Uruaçu"}
+
+
+def _sincronizar_feriados_nacionais_estaduais(ano: int):
+    """
+    Busca os feriados nacionais do ano na BrasilAPI e garante o feriado
+    estadual fixo do RN (03/10), inserindo no banco sem duplicar
+    (radiologia_id = NULL => vale para todas as unidades).
+
+    Idempotente: usa ON DUPLICATE KEY UPDATE sobre a UNIQUE KEY
+    (data, radiologia_id), então pode ser chamada toda vez que o
+    calendário do ano é carregado sem criar duplicatas.
+
+    Nunca lança exceção para o chamador: falha de rede/API é logada
+    e ignorada — o cadastro manual continua disponível como fallback.
+    """
+    # --- Nacionais (BrasilAPI) ---
+    try:
+        resp = requests.get(f"https://brasilapi.com.br/api/feriados/v1/{ano}", timeout=6)
+        resp.raise_for_status()
+        feriados_nacionais = resp.json()
+        for f in feriados_nacionais:
+            data_feriado = f.get("date")
+            nome_feriado = f.get("name")
+            if not data_feriado or not nome_feriado:
+                continue
+            try:
+                query(
+                    "INSERT INTO feriados (data, nome, tipo, radiologia_id, ativo) "
+                    "VALUES (%s, %s, 'nacional', NULL, 1) "
+                    "ON DUPLICATE KEY UPDATE nome = VALUES(nome)",
+                    (data_feriado, nome_feriado),
+                    fetch="none"
+                )
+            except mysql.connector.Error as e:
+                log.warning("Falha ao inserir feriado nacional %s: %s", data_feriado, e)
+    except Exception as exc:
+        log.warning("Falha ao buscar feriados nacionais na BrasilAPI (ano=%s): %s", ano, exc)
+
+    # --- Estadual fixo do RN ---
+    try:
+        data_estadual = f"{ano}-{FERIADO_RN_ESTADUAL['mes']:02d}-{FERIADO_RN_ESTADUAL['dia']:02d}"
+        query(
+            "INSERT INTO feriados (data, nome, tipo, radiologia_id, ativo) "
+            "VALUES (%s, %s, 'estadual', NULL, 1) "
+            "ON DUPLICATE KEY UPDATE nome = VALUES(nome)",
+            (data_estadual, FERIADO_RN_ESTADUAL["nome"]),
+            fetch="none"
+        )
+    except mysql.connector.Error as e:
+        log.warning("Falha ao inserir feriado estadual RN %s: %s", ano, e)
+
+
+def _feriado_do_dia(data_agendamento, radiologia_id):
+    """
+    Helper: retorna o feriado (dict com id/nome/tipo) que bloqueia a
+    data/radiologia informada, ou None se o dia estiver livre.
+    Considera tanto feriados globais (radiologia_id IS NULL) quanto
+    os específicos daquela unidade.
+    """
+    if not data_agendamento:
+        return None
+    return query(
+        "SELECT id, nome, tipo FROM feriados "
+        "WHERE data = %s AND ativo = 1 "
+        "AND (radiologia_id IS NULL OR radiologia_id = %s) "
+        "LIMIT 1",
+        (data_agendamento, radiologia_id),
+        fetch="one"
+    )
+
+
+@app.route("/v1/feriados", methods=["GET"])
+@require_auth
+def listar_feriados():
+    """
+    [API] GET /feriados?ano=2026&radiologiaId=rad_centro&apenasAtivos=true
+
+    Retorna os feriados do ano informado: os globais (radiologia_id IS NULL)
+    somados aos específicos da radiologia filtrada (quando radiologiaId != 'all').
+
+    Dispara a sincronização automática de nacionais/estadual do ano consultado
+    a cada chamada — é idempotente (ON DUPLICATE KEY UPDATE), então não duplica.
+
+    Query params:
+      ano          : obrigatório, ex: 2026
+      radiologiaId : opcional — 'all' (default) ou id específico
+      apenasAtivos : 'true' (default) | 'false'
+    """
+    ano = request.args.get("ano")
+    if not ano:
+        return err("Parâmetro 'ano' é obrigatório.")
+    try:
+        ano = int(ano)
+    except ValueError:
+        return err("Parâmetro 'ano' inválido.")
+
+    radiologia_id = request.args.get("radiologiaId", "all")
+    apenas_ativos = request.args.get("apenasAtivos", "true").lower() != "false"
+
+    # Sincroniza automaticamente nacionais + estadual do ano consultado
+    _sincronizar_feriados_nacionais_estaduais(ano)
+
+    sql = (
+        "SELECT f.id, DATE_FORMAT(f.data, '%Y-%m-%d') AS data, f.nome, f.tipo, "
+        "f.radiologia_id AS radiologiaId, r.nome AS radiologiaNome, f.ativo, "
+        "f.created_at AS criadoEm, f.updated_at AS atualizadoEm "
+        "FROM feriados f "
+        "LEFT JOIN radiologias r ON r.id = f.radiologia_id "
+        "WHERE YEAR(f.data) = %s"
+    )
+    params = [ano]
+
+    if apenas_ativos:
+        sql += " AND f.ativo = 1"
+
+    if radiologia_id and radiologia_id != "all":
+        sql += " AND (f.radiologia_id IS NULL OR f.radiologia_id = %s)"
+        params.append(radiologia_id)
+
+    sql += " ORDER BY f.data"
+
+    rows = query(sql, params)
+    return ok(rows)
+
+
+@app.route("/v1/feriados", methods=["POST"])
+@require_admin
+def criar_feriado():
+    """
+    [API] POST /feriados
+    Body: { data, nome, tipo: 'nacional'|'estadual'|'municipal', radiologiaId (nullable) }
+
+    radiologiaId ausente/null => feriado global (vale para todas as unidades).
+    Tipicamente usado para cadastro manual de feriados municipais
+    (sempre vinculados a uma radiologia_id), mas também aceita
+    nacional/estadual manuais — ex: caso a BrasilAPI falhe ou falte algum.
+    """
+    data = request.get_json(silent=True) or {}
+    missing = validate_required(data, ["data", "nome", "tipo"])
+    if missing:
+        return err(f"Campos obrigatórios ausentes: {', '.join(missing)}")
+
+    TIPOS_VALIDOS = {"nacional", "estadual", "municipal"}
+    if data["tipo"] not in TIPOS_VALIDOS:
+        return err(f"Tipo inválido: '{data['tipo']}'. Valores aceitos: {', '.join(sorted(TIPOS_VALIDOS))}")
+
+    radiologia_id = data.get("radiologiaId") or None
+
+    if radiologia_id:
+        existe_rad = query("SELECT id FROM radiologias WHERE id = %s", (radiologia_id,), fetch="one")
+        if not existe_rad:
+            return err("Radiologia informada não existe.")
+
+    try:
+        new_id = insert(
+            "INSERT INTO feriados (data, nome, tipo, radiologia_id, ativo) "
+            "VALUES (%s, %s, %s, %s, 1)",
+            (data["data"], data["nome"].strip(), data["tipo"], radiologia_id)
+        )
+    except mysql.connector.IntegrityError:
+        return err("Já existe um feriado cadastrado nesta data para esta unidade (ou para todas as unidades).", 409)
+
+    return created({"id": new_id}, "Feriado cadastrado com sucesso.")
+
+
+@app.route("/v1/feriados/<int:feriado_id>", methods=["PUT", "PATCH"])
+@require_admin
+def atualizar_feriado(feriado_id):
+    """
+    [API] PUT/PATCH /feriados/:id
+    Edita qualquer campo do feriado. Para desativar sem excluir,
+    enviar { "ativo": false }.
+    """
+    data = request.get_json(silent=True) or {}
+
+    exists = query("SELECT id FROM feriados WHERE id = %s", (feriado_id,), fetch="one")
+    if not exists:
+        return not_found("Feriado não encontrado.")
+
+    if "tipo" in data:
+        TIPOS_VALIDOS = {"nacional", "estadual", "municipal"}
+        if data["tipo"] not in TIPOS_VALIDOS:
+            return err(f"Tipo inválido: '{data['tipo']}'. Valores aceitos: {', '.join(sorted(TIPOS_VALIDOS))}")
+
+    if "radiologiaId" in data and data["radiologiaId"]:
+        existe_rad = query("SELECT id FROM radiologias WHERE id = %s", (data["radiologiaId"],), fetch="one")
+        if not existe_rad:
+            return err("Radiologia informada não existe.")
+
+    campos, params = [], []
+    mapa = {
+        "data":         "data",
+        "nome":         "nome",
+        "tipo":         "tipo",
+        "radiologiaId": "radiologia_id",
+        "ativo":        "ativo",
+    }
+
+    for js_key, db_col in mapa.items():
+        if js_key in data:
+            val = data[js_key]
+            if js_key == "nome" and isinstance(val, str):
+                val = val.strip()
+            if js_key == "radiologiaId":
+                val = val or None
+            if js_key == "ativo":
+                val = 1 if val else 0
+            campos.append(f"{db_col} = %s")
+            params.append(val)
+
+    if not campos:
+        return err("Nenhum campo para atualizar.")
+
+    params.append(feriado_id)
+    try:
+        query(f"UPDATE feriados SET {', '.join(campos)} WHERE id = %s", params, fetch="none")
+    except mysql.connector.IntegrityError:
+        return err("Já existe um feriado cadastrado nesta data para esta unidade (ou para todas as unidades).", 409)
+
+    return ok({"id": feriado_id}, "Feriado atualizado com sucesso.")
+
+
+@app.route("/v1/feriados/<int:feriado_id>", methods=["DELETE"])
+@require_admin
+def excluir_feriado(feriado_id):
+    """
+    [API] DELETE /feriados/:id — exclusão definitiva.
+    Prefira PATCH com {"ativo": false} para apenas desativar sem perder o histórico.
+    """
+    exists = query("SELECT id FROM feriados WHERE id = %s", (feriado_id,), fetch="one")
+    if not exists:
+        return not_found("Feriado não encontrado.")
+    query("DELETE FROM feriados WHERE id = %s", (feriado_id,), fetch="none")
+    return ok({"id": feriado_id}, "Feriado excluído com sucesso.")
 
 
 # -----------------------------------------------------------------------------
