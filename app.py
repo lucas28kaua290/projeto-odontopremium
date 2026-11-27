@@ -4734,6 +4734,9 @@ def _sincronizar_feriados_nacionais_estaduais(ano: int):
     e ignorada — o cadastro manual continua disponível como fallback.
     """
     # --- Nacionais (BrasilAPI) ---
+    # Nota: ON DUPLICATE KEY UPDATE não funciona para radiologia_id IS NULL no MySQL
+    # (cada NULL é tratado como distinto numa UNIQUE KEY nullable). Por isso
+    # checamos existência explicitamente antes de cada INSERT.
     try:
         resp = requests.get(f"https://brasilapi.com.br/api/feriados/v1/{ano}", timeout=6)
         resp.raise_for_status()
@@ -4744,13 +4747,23 @@ def _sincronizar_feriados_nacionais_estaduais(ano: int):
             if not data_feriado or not nome_feriado:
                 continue
             try:
-                query(
-                    "INSERT INTO feriados (data, nome, tipo, radiologia_id, ativo) "
-                    "VALUES (%s, %s, 'nacional', NULL, 1) "
-                    "ON DUPLICATE KEY UPDATE nome = VALUES(nome)",
-                    (data_feriado, nome_feriado),
-                    fetch="none"
+                existente = query(
+                    "SELECT id FROM feriados WHERE data = %s AND radiologia_id IS NULL LIMIT 1",
+                    (data_feriado,), fetch="one"
                 )
+                if existente:
+                    query(
+                        "UPDATE feriados SET nome = %s WHERE id = %s",
+                        (nome_feriado, existente["id"]),
+                        fetch="none"
+                    )
+                else:
+                    query(
+                        "INSERT INTO feriados (data, nome, tipo, radiologia_id, ativo) "
+                        "VALUES (%s, %s, 'nacional', NULL, 1)",
+                        (data_feriado, nome_feriado),
+                        fetch="none"
+                    )
             except mysql.connector.Error as e:
                 log.warning("Falha ao inserir feriado nacional %s: %s", data_feriado, e)
     except Exception as exc:
@@ -4759,13 +4772,23 @@ def _sincronizar_feriados_nacionais_estaduais(ano: int):
     # --- Estadual fixo do RN ---
     try:
         data_estadual = f"{ano}-{FERIADO_RN_ESTADUAL['mes']:02d}-{FERIADO_RN_ESTADUAL['dia']:02d}"
-        query(
-            "INSERT INTO feriados (data, nome, tipo, radiologia_id, ativo) "
-            "VALUES (%s, %s, 'estadual', NULL, 1) "
-            "ON DUPLICATE KEY UPDATE nome = VALUES(nome)",
-            (data_estadual, FERIADO_RN_ESTADUAL["nome"]),
-            fetch="none"
+        existente = query(
+            "SELECT id FROM feriados WHERE data = %s AND radiologia_id IS NULL LIMIT 1",
+            (data_estadual,), fetch="one"
         )
+        if existente:
+            query(
+                "UPDATE feriados SET nome = %s WHERE id = %s",
+                (FERIADO_RN_ESTADUAL["nome"], existente["id"]),
+                fetch="none"
+            )
+        else:
+            query(
+                "INSERT INTO feriados (data, nome, tipo, radiologia_id, ativo) "
+                "VALUES (%s, %s, 'estadual', NULL, 1)",
+                (data_estadual, FERIADO_RN_ESTADUAL["nome"]),
+                fetch="none"
+            )
     except mysql.connector.Error as e:
         log.warning("Falha ao inserir feriado estadual RN %s: %s", ano, e)
 
