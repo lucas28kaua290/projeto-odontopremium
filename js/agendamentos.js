@@ -4161,7 +4161,18 @@ const HolidaysModal = (() => {
     fIdEl.value = feriado ? feriado.id : '';
     fDataEl.value = feriado ? feriado.data : '';
     fTipoEl.value = feriado ? feriado.tipo : 'municipal';
-    fRadEl.value = feriado ? (feriado.radiologiaId || '') : '';
+
+    // Não-admin: fRadEl já está preenchido e bloqueado pelo populateRadiologiaSelects
+    // com a radiologia do próprio usuário. Sobrescrever com '' causava o 403
+    // porque o backend interpretava radiologiaId null como feriado global.
+    if (IORDPermissions.isAdmin()) {
+      fRadEl.value = feriado ? (feriado.radiologiaId || '') : '';
+    } else if (feriado) {
+      // Edição: garante que o valor reflita o feriado em questão (mesmo sendo disabled)
+      fRadEl.value = feriado.radiologiaId || IORDPermissions.getRadiologiaId();
+    }
+    // Novo feriado + não-admin: não toca no fRadEl — já está certo
+
     fNomeEl.value = feriado ? feriado.nome : '';
     formEl.hidden = false;
     fNomeEl.focus();
