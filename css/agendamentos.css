@@ -3728,7 +3728,7 @@ input:focus-visible {
   color: var(--color-text-subtle);
 }
 
-/* Bloqueio de feriado — alerta fixo dentro do modal (não some sozinho) */
+/* Bloqueio de feriado — alerta controlado via JS (setHolidayBlock), usa [hidden] para esconder */
 .holiday-block-banner {
   display: flex;
   align-items: flex-start;
@@ -3740,6 +3740,10 @@ input:focus-visible {
   padding: var(--space-3) var(--space-4);
   color: var(--color-negative);
   animation: fadeSlideIn var(--transition-base) both;
+}
+
+.holiday-block-banner[hidden] {
+  display: none;
 }
 
 .holiday-block-banner svg {
@@ -4760,6 +4764,10 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+.holidays-form[hidden] {
+  display: none;
 }
 
 .holidays-form__actions {
