@@ -3123,6 +3123,28 @@ const NewAppointmentModal = (() => {
   ------------------------------------------------------------------ */
   let horarioDebounce = null;
 
+  /* ------------------------------------------------------------------
+     BLOQUEIO DE FERIADO — alerta fixo e visível dentro do modal.
+     Substitui a dependência exclusiva do toast (que desaparece sozinho
+     e fica no canto da tela) por um banner persistente, junto ao campo
+     Data, e desabilita o botão de salvar enquanto o feriado estiver
+     selecionado — impedindo fisicamente o envio do formulário.
+  ------------------------------------------------------------------ */
+  function setHolidayBlock(feriado) {
+    const banner = document.getElementById('newHolidayBlock');
+    const msgEl = document.getElementById('newHolidayBlockMsg');
+    if (!banner) return;
+
+    if (feriado) {
+      msgEl.textContent = `Este dia é feriado: ${feriado.nome}. Selecione outra data para continuar.`;
+      banner.hidden = false;
+      if (saveBtn) saveBtn.disabled = true;
+    } else {
+      banner.hidden = true;
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
   function tryUpdateHorarios() {
     const radId = document.getElementById('newRadiologia').value;
     const tipoExameId = document.getElementById('newTipoExameId').value;
@@ -3139,6 +3161,7 @@ const NewAppointmentModal = (() => {
       hint.textContent = '— preencha exame, radiologia e data';
       document.getElementById('newTimeEnd').value = '';
       dateInput.classList.remove('is-invalid');
+      setHolidayBlock(null);
       return;
     }
 
@@ -3150,9 +3173,11 @@ const NewAppointmentModal = (() => {
       hint.textContent = `Feriado: ${feriado.nome} — selecione outra data`;
       dateInput.classList.add('is-invalid');
       document.getElementById('newTimeEnd').value = '';
+      setHolidayBlock(feriado);
       return;
     }
     dateInput.classList.remove('is-invalid');
+    setHolidayBlock(null);
 
     /* Debounce de 600ms para simular latência */
     clearTimeout(horarioDebounce);
@@ -3291,6 +3316,7 @@ const NewAppointmentModal = (() => {
     document.getElementById('newTimeHint').textContent = '— preencha exame, radiologia e data';
 
     overlay.querySelectorAll('.is-invalid').forEach(el => el.classList.remove('is-invalid'));
+    setHolidayBlock(null); // garante que o alerta de feriado não fique visível de uma sessão anterior
 
     // Reset pagamento
     document.getElementById('newPagTipo').value = 'unico';
@@ -3422,14 +3448,15 @@ const NewAppointmentModal = (() => {
     });
 
     /* Bloqueio de feriado — segunda barreira (a primeira é no tryUpdateHorarios,
-       que já desabilita o select de horário; esta impede o salvamento mesmo
-       que o estado do form tenha ficado desatualizado) */
+       que já desabilita o select de horário e o botão salvar; esta impede o
+       salvamento mesmo que o estado do form tenha ficado desatualizado) */
     const dataEl = document.getElementById('newDate');
     const radId = document.getElementById('newRadiologia').value;
     const feriado = valid ? DataStore.getFeriadoDoDia(dataEl.value, radId) : null;
     if (feriado) {
       dataEl.classList.add('is-invalid');
-      showToast(`Não é possível agendar em ${dataEl.value}: é feriado (${feriado.nome}).`, 'error');
+      setHolidayBlock(feriado);
+      document.getElementById('newHolidayBlock')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       valid = false;
     }
 
@@ -3712,7 +3739,15 @@ const NewAppointmentModal = (() => {
       console.error('[NewAppointmentModal] Erro ao salvar:', err);
       if (err.status === 409 && /feriado/i.test(err.body?.message || '')) {
         // Backend recusou por feriado (cache local de feriados desatualizado) —
-        // mostra a mensagem exata do servidor, que já inclui o nome do feriado.
+        // mostra a mensagem exata do servidor, que já inclui o nome do feriado,
+        // usando o mesmo banner visível do bloqueio local (não só um toast).
+        const banner = document.getElementById('newHolidayBlock');
+        const msgEl = document.getElementById('newHolidayBlockMsg');
+        if (banner && msgEl) {
+          msgEl.textContent = err.body.message;
+          banner.hidden = false;
+          banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
         showToast(err.body.message, 'error');
         document.getElementById('newDate').classList.add('is-invalid');
       } else {
@@ -3808,6 +3843,7 @@ const NewAppointmentModal = (() => {
     document.body.style.overflow = '';
     editingAppointment = null;
     clearTimeout(horarioDebounce);
+    setHolidayBlock(null);
   }
 
   /* ------------------------------------------------------------------
@@ -3984,13 +4020,55 @@ const HolidaysModal = (() => {
     }
   }
 
+  /* ------------------------------------------------------------------
+     RESTRIÇÃO DE UNIDADE — mesma lógica usada no modal de agendamento
+     (ver NewAppointmentModal._populateRadiologiaSelect): usuário comum
+     só enxerga/seleciona a própria radiologia, travada; admin continua
+     vendo todas as unidades + a opção "Todas as unidades".
+  ------------------------------------------------------------------ */
   function populateRadiologiaSelects() {
+    const isAdmin = IORDPermissions.isAdmin();
+    const radUsuarioId = IORDPermissions.getRadiologiaId(); // id da radiologia do usuário
+
+    if (!isAdmin) {
+      // Não-admin: filtro da listagem e select do form mostram só a própria
+      // unidade, e ficam bloqueados — igual ao comportamento do modal de
+      // agendamento. Sem opção "Todas as unidades".
+      const rad = DataStore.getRadiologias().find(r => r.id === radUsuarioId);
+      const nomeRad = rad ? rad.nome : radUsuarioId;
+
+      if (radFilterSelect) {
+        radFilterSelect.innerHTML = '';
+        const opt = document.createElement('option');
+        opt.value = radUsuarioId;
+        opt.textContent = nomeRad;
+        opt.selected = true;
+        radFilterSelect.appendChild(opt);
+        radFilterSelect.disabled = true;
+        radFilterSelect.title = 'Sua radiologia é definida pelo seu perfil de acesso';
+      }
+      if (fRadEl) {
+        fRadEl.innerHTML = '';
+        const opt = document.createElement('option');
+        opt.value = radUsuarioId;
+        opt.textContent = nomeRad;
+        opt.selected = true;
+        fRadEl.appendChild(opt);
+        fRadEl.disabled = true;
+        fRadEl.title = 'Sua radiologia é definida pelo seu perfil de acesso';
+      }
+      return;
+    }
+
+    // Admin: comportamento original — todas as unidades + "Todas as unidades"
     const radiologias = DataStore.getRadiologias().filter(r => r.id !== 'all');
     [radFilterSelect, fRadEl].forEach((sel, idx) => {
       if (!sel) return;
       const placeholderValue = idx === 0 ? 'all' : '';
       const placeholderLabel = 'Todas as unidades';
       sel.innerHTML = `<option value="${placeholderValue}">${placeholderLabel}</option>`;
+      sel.disabled = false;
+      sel.title = '';
       radiologias.forEach(r => {
         const opt = document.createElement('option');
         opt.value = r.id;

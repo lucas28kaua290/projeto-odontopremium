@@ -4844,7 +4844,7 @@ def listar_feriados():
 
 
 @app.route("/v1/feriados", methods=["POST"])
-@require_admin
+@require_auth
 def criar_feriado():
     """
     [API] POST /feriados
@@ -4854,6 +4854,10 @@ def criar_feriado():
     Tipicamente usado para cadastro manual de feriados municipais
     (sempre vinculados a uma radiologia_id), mas também aceita
     nacional/estadual manuais — ex: caso a BrasilAPI falhe ou falte algum.
+
+    Restrição de unidade (mesma lógica de criar_medico/atualizar_medico):
+    usuário não-admin só pode cadastrar feriado da própria radiologia e não
+    pode criar feriado global (radiologiaId nulo = todas as unidades).
     """
     data = request.get_json(silent=True) or {}
     missing = validate_required(data, ["data", "nome", "tipo"])
@@ -4865,6 +4869,13 @@ def criar_feriado():
         return err(f"Tipo inválido: '{data['tipo']}'. Valores aceitos: {', '.join(sorted(TIPOS_VALIDOS))}")
 
     radiologia_id = data.get("radiologiaId") or None
+
+    if g.user.get("nivel") != "admin":
+        rad_usuario = g.user.get("radiologia")
+        if not radiologia_id:
+            return forbidden("Você só pode cadastrar feriados da sua radiologia, não de todas as unidades.")
+        if radiologia_id != rad_usuario:
+            return forbidden("Você só pode cadastrar feriados da sua própria radiologia.")
 
     if radiologia_id:
         existe_rad = query("SELECT id FROM radiologias WHERE id = %s", (radiologia_id,), fetch="one")
@@ -4884,18 +4895,33 @@ def criar_feriado():
 
 
 @app.route("/v1/feriados/<int:feriado_id>", methods=["PUT", "PATCH"])
-@require_admin
+@require_auth
 def atualizar_feriado(feriado_id):
     """
     [API] PUT/PATCH /feriados/:id
     Edita qualquer campo do feriado. Para desativar sem excluir,
     enviar { "ativo": false }.
+
+    Restrição de unidade (mesma lógica de criar_medico/atualizar_medico):
+    usuário não-admin só pode editar feriado que já seja da própria
+    radiologia, e não pode mover o feriado para outra unidade nem
+    transformá-lo em feriado global (radiologiaId nulo).
     """
     data = request.get_json(silent=True) or {}
 
-    exists = query("SELECT id FROM feriados WHERE id = %s", (feriado_id,), fetch="one")
+    exists = query(
+        "SELECT id, radiologia_id FROM feriados WHERE id = %s",
+        (feriado_id,), fetch="one"
+    )
     if not exists:
         return not_found("Feriado não encontrado.")
+
+    if g.user.get("nivel") != "admin":
+        rad_usuario = g.user.get("radiologia")
+        if exists.get("radiologia_id") != rad_usuario:
+            return forbidden("Você só pode editar feriados da sua própria radiologia.")
+        if "radiologiaId" in data and (data["radiologiaId"] or None) != rad_usuario:
+            return forbidden("Você só pode manter este feriado na sua própria radiologia.")
 
     if "tipo" in data:
         TIPOS_VALIDOS = {"nacional", "estadual", "municipal"}

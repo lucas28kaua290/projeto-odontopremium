@@ -881,6 +881,18 @@
           </div>
         </div>
 
+        <!-- Bloqueio de feriado — alerta fixo e visível; controlado via JS (setHolidayBlock) -->
+        <div class="holiday-block-banner" id="newHolidayBlock" role="alert" aria-live="assertive" hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 9v4m0 4h.01M10.29 3.86l-8.5 14.72A1 1 0 002.63 20h18.74a1 1 0 00.86-1.42l-8.5-14.72a1 1 0 00-1.74 0z"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <div class="holiday-block-banner__text">
+            <strong>Não é possível agendar nesta data</strong>
+            <span id="newHolidayBlockMsg">Este dia é feriado.</span>
+          </div>
+        </div>
+
         <!-- Horário disponível (select inteligente) -->
         <div class="form-row form-row--2">
           <div class="form-field" style="position:relative;">

@@ -3728,6 +3728,43 @@ input:focus-visible {
   color: var(--color-text-subtle);
 }
 
+/* Bloqueio de feriado — alerta fixo dentro do modal (não some sozinho) */
+.holiday-block-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  background: var(--color-negative-bg);
+  border: 1px solid rgba(194, 59, 50, 0.35);
+  border-left: 4px solid var(--color-negative);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-negative);
+  animation: fadeSlideIn var(--transition-base) both;
+}
+
+.holiday-block-banner svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.holiday-block-banner__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.holiday-block-banner__text strong {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--color-negative);
+}
+
+.holiday-block-banner__text span {
+  font-size: var(--fs-sm);
+  color: var(--color-negative);
+  opacity: 0.92;
+}
+
 /* Toast de feedback */
 .toast {
   position: fixed;
